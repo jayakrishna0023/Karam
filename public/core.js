@@ -72,12 +72,11 @@ function buildScene() {
     <rect class="sky" width="400" height="400" fill="url(#g0)"/>
     <rect class="sky" id="sky1" width="400" height="400" fill="url(#g1)"/>
     <rect class="sky" id="sky2" width="400" height="400" fill="url(#g2)"/>
-    <image id="vista" width="400" height="400" preserveAspectRatio="none" display="none"/>
     <g class="stars" id="stars" fill="#fff">${[[95,120],[140,150],[290,115],[255,140],[320,155],[180,128],[60,150],[350,125],[225,165]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 2 ? 1 : 1.5}"/>`).join("")}</g>
     <g class="sun" id="sun"><circle cx="212" cy="0" r="42" fill="#ffc83d" opacity=".3"/><circle cx="212" cy="0" r="28" fill="#ffc83d"/></g>
-    <g id="hills"><path d="M0 196Q60 158 130 188T260 186T400 176V400H0z" fill="#4f8f94"/>
+    <path d="M0 196Q60 158 130 188T260 186T400 176V400H0z" fill="#4f8f94"/>
     <path d="M0 214Q90 186 200 200T400 204V400H0z" fill="#3a9474"/>
-    <path d="M0 268Q80 240 170 262T400 252V400H0z" fill="#2f8364"/></g>
+    <path d="M0 268Q80 240 170 262T400 252V400H0z" fill="#2f8364"/>
     <path id="trail" fill="#f7dfae" stroke="#f7dfae" stroke-width="3" stroke-linejoin="round"/>
     <g id="stones"></g><g id="flowers"></g><g id="walkers"></g>`;
   const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -108,7 +107,6 @@ function renderScene() {
   $("sky2").style.opacity = Math.max(0, p * 2 - 1);
   $("stars").style.opacity = Math.max(0, 1 - p * 2);
   $("sun").style.transform = `translateY(${206 - p * 56}px)`;
-  if (C3) { $("vista").setAttribute("href", C3.backdrop(p)); $("vista").removeAttribute("display"); for (const id of ["stars", "sun", "hills"]) $(id).setAttribute("display", "none"); } // the same view the two of you stand in
   const steps = [stepsIn(0, prefix), stepsIn(1, prefix)];
   let together = 0;
   for (const d of Object.keys(S.logs[0])) if (d.startsWith(prefix) && stepped(0, d) && stepped(1, d)) together++;

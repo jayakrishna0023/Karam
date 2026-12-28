@@ -1,5 +1,0 @@
-HIM=dict(sex='male',race=dict(caucasian=.4,african=.35,asian=.25),muscle=-.3,weight=-.12,ideal=.15,tall=1.76,face={
- 'head/head-oval':.4,'head/head-scale-vert-incr':.15,'head/head-scale-horiz-decr':.5,'chin/chin-width-incr':.05,'chin/chin-height-incr':.2,'cheek/*cheek-volume-incr':.1,'nose/nose-scale-horiz-incr':.2,'nose/nose-width3-incr':.3,'nose/nose-point-width-incr':.35,
- 'mouth/mouth-scale-horiz-incr':.12,'mouth/mouth-lowerlip-volume-incr':.3,'eyes/*eye-scale-incr':.22,'neck/neck-scale-horiz-decr':.15})
-HER=dict(sex='female',race=dict(caucasian=.42,african=.18,asian=.40),muscle=-.35,weight=-.3,ideal=.3,tall=1.62,face={
- 'head/head-oval':.6,'head/head-scale-horiz-decr':.45,'cheek/*cheek-volume-incr':.35,'cheek/*cheek-bones-decr':.25,'eyes/*eye-scale-incr':.6,'eyes/*eye-height2-incr':.2,'nose/nose-width3-incr':.3,'nose/nose-point-width-incr':.45,'nose/nose-scale-vert-decr':.15,'mouth/mouth-lowerlip-volume-incr':.2,'mouth/mouth-upperlip-volume-incr':.05,'mouth/mouth-angles-up':.35,'chin/chin-triangle':.25,'chin/chin-width-decr':.3,'chin/chin-prominent-decr':.2})

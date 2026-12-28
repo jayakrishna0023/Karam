@@ -83,14 +83,7 @@ server.listen(0, "127.0.0.1", async () => {
   ok("own public address allowed", (await call("a", "note", { body: "x" }, { Origin: "https://karam.example" })).s === 200);
   ok("broken origin blocked", (await call("a", "note", { body: "x" }, { Origin: "null" })).s === 403);
   for (const p of ["/server.js", "/../server.js", "/data/side-by-side.db", "/.env"]) ok(`not served: ${p}`, (await fetch(base + p)).status === 404);
-  const face = async (who, p = "skin-him.webp") => (await fetch(`${base}/mine/${p}`, { headers: { Cookie: cookies[who] || "" } })).status;
-  ok("no private faces yet", (await face("a")) === 404);
-  fs.mkdirSync(path.join(process.env.DATA_DIR, "mine")); fs.writeFileSync(path.join(process.env.DATA_DIR, "mine", "skin-him.webp"), "x");
-  ok("private faces need sign-in", (await face("x")) === 401);
-  ok("private faces for the couple", (await face("a")) === 200 && (await face("b")) === 200);
-  ok("nothing else in the data folder is served", (await face("a", "..%2fside-by-side.db")) === 404 && (await face("a", "side-by-side.db")) === 404);
   await call("a", "logout", {});
-  ok("private faces stop at sign-out", (await face("a")) === 401);
   ok("signed out", (await call("a", "state")).s === 401);
   for (let i = 0; i < 12; i++) r = await call("x", "login", { username: "ann", password: "guess" });
   ok("guessing gets blocked", r.s === 429, r);

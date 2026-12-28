@@ -37,9 +37,8 @@ const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "dr
 const moveFor = (h) => MOVES[h?.icon] || "cheer";
 async function loadCharacter() {
   try {
-    const mod = await import("/character.js"); await mod.loadPeople("/people/", "/mine/");
+    const mod = await import("/character.js");
     live = new mod.Stage($("body3d")); C3 = mod;
-    live.onpick = (s) => { if (view !== s) { view = s; cheer = null; render(); } }; // tap a person to see their day
     new IntersectionObserver(([e]) => { stageSeen = e.isIntersecting; if (stageSeen) untuck(); }, { threshold: .35 }).observe($("stage"));
     if (S) render();
   } catch (e) { console.warn("3D character unavailable, using drawings:", e.message); C3 = live = null; $("app").classList.add("no3d"); }
@@ -48,21 +47,20 @@ function untuck() { clearTimeout(tucked); $("stageBox").classList.remove("tucked
 // Act out a habit. If the stage has scrolled away, the character pops up in the corner to do it.
 function perform(move) {
   if (!live) return;
-  live.play(move, S.me);
+  live.play(move);
   if (stageSeen || dialog.open || tab !== "today") return;
   $("stageBox").classList.add("tucked");
   clearTimeout(tucked); tucked = setTimeout(untuck, 3800);
 }
 function renderStage() {
   if (!live) return;
-  const n = stepsIn(view), total = stepsIn(0) + stepsIn(1), mine = view === S.me, light = (share(0, today) + (S.members[1] ? share(1, today) : share(0, today))) / 2;
-  const next = [...C3.GEAR.map((g) => ({ ...g, left: g.at - n })), ...C3.GROWS.map((g) => ({ ...g, left: g.at - total, both: true }))].filter((g) => g.left > 0).sort((x, y) => x.left - y.left)[0];
-  const busy = S.timer ? habitsOf(S.me).find((h) => h.id === S.timer.habit) : null, words = ["sleepy", "happy", "overjoyed"];
-  $("stage").className = `stage mood-${Math.min(2, Math.floor(light * 2.01))}`;
+  const m = mood(view, today), n = stepsIn(view), next = [...C3.GEAR, ...C3.GROWS].sort((x, y) => x.at - y.at).find((g) => n < g.at), mine = view === S.me;
+  const busy = mine && S.timer ? habitsOf(S.me).find((h) => h.id === S.timer.habit) : null;
+  $("stage").className = `stage mood-${m}`;
   live.off = tab !== "today"; // rest while another section is open
-  live.set([0, 1].map((s) => S.members[s] ? { avatar: avatarOf(s), mood: mood(s, today), steps: stepsIn(s) } : null), light, total); live.hold(busy ? moveFor(busy) : null, S.me);
-  $("body3d").setAttribute("aria-label", [0, 1].filter((s) => S.members[s]).map((s) => `${nameOf(s)} looks ${words[mood(s, today)]}`).join(". "));
-  $("gear").textContent = next ? `${next.left} more ${next.left === 1 ? "step" : "steps"} ${next.both ? `between you and ${next.name} appears here` : `and ${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}`}.` : "Every gift on the hill is yours.";
+  live.set(avatarOf(view), view, m, n); live.hold(busy ? moveFor(busy) : null);
+  $("body3d").setAttribute("aria-label", `${nameOf(view)}'s character looks ${["sleepy", "happy", "overjoyed"][m]}`);
+  $("gear").textContent = next ? `${next.at - n} more ${next.at - n === 1 ? "step" : "steps"} and ${C3.GROWS.includes(next) ? `${next.name} appears here` : `${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}`}.` : `${mine ? "You've" : `${nameOf(view)} has`} earned every gift on the island.`;
 }
 function habitRow(h) {
   const mine = view === S.me, n = count(view, day, h.id), full = n >= h.target;
@@ -157,7 +155,6 @@ let toastTimer = 0;
 function toast(list) {
   const t = $("toast"), who = nameOf(mate());
   t.className = `slot-${mate()}`; t.dataset.tab = "msgs";
-  live?.play("talk", mate());
   t.innerHTML = `<span class="mini">${figure(mate(), 1, "head")}</span><span><b>${esc(who)}${list.length > 1 ? `, ${list.length} new messages` : ""}</b>${esc(list[0].body)}</span>`;
   if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); }
   $("live").textContent = `Message from ${who}: ${list[0].body}`;
@@ -252,7 +249,7 @@ function setCount(id, next, d = day) {
   }
   render();
   if (next <= before) return;
-  if (nowFull) { party(d); hop(); live?.play("dance", share(0, today) >= 1 && share(1, today) >= 1 ? null : S.me); } else if (view === S.me) perform(moveFor(h));
+  if (nowFull) { party(d); hop(); live?.play("dance"); } else if (view === S.me) perform(moveFor(h));
   if (!nowFull && !hadStep) { confetti(45); hop(); }
 }
 function hop() { const w = $(`walker${S.me}`); w.classList.remove("hop"); void w.getBoundingClientRect(); w.classList.add("hop"); }
@@ -298,14 +295,14 @@ function addTodo() {
     <p class="error" role="alert"></p><div class="row"><button class="btn">Add to-do</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
 }
 function editLook() {
-  const a = { outfit: 0, ...avatarOf(S.me) }; a.body ??= a.hair > 2 ? 0 : 1;
+  const a = { outfit: 0, ...avatarOf(S.me) };
   const group = (title, k, items) => `<fieldset><legend>${title}</legend><div class="opts">${items.map((label, i) => `<label class="opt"><input type="radio" name="${k}" value="${i}" ${a[k] === i ? "checked" : ""}>${label}</label>`).join("")}</div></fieldset>`;
   const swatch = (c, n) => `<span class="sw" style="background:${c}"></span><span class="sr">${n}</span>`;
   openDialog(`<form id="lookForm"><h2>Make it look like you</h2><div class="faces one" id="lookNow">${figure(S.me, 1, "full", null, a)}</div>
-    ${C3 ? group("Body", "body", ["Woman", "Man"]) : `<input type="hidden" name="body" value="${a.body}">`}${group("Skin", "skin", SKINS.map((c, i) => swatch(c[0], `Skin tone ${i + 1}`)))}${group("Hair", "hair", HAIR_NAMES)}${group("Hair colour", "color", HAIR_COLORS.map((c, i) => swatch(c, `Hair colour ${i + 1}`)))}${group("Extra", "extra", EXTRA_NAMES)}${C3 ? group("Clothes", "outfit", OUTFIT_NAMES) : `<input type="hidden" name="outfit" value="${a.outfit || 0}">`}
+    ${group("Skin", "skin", SKINS.map((c, i) => swatch(c[0], `Skin tone ${i + 1}`)))}${group("Hair", "hair", HAIR_NAMES)}${group("Hair colour", "color", HAIR_COLORS.map((c, i) => swatch(c, `Hair colour ${i + 1}`)))}${group("Extra", "extra", EXTRA_NAMES)}${C3 ? group("Clothes", "outfit", OUTFIT_NAMES) : `<input type="hidden" name="outfit" value="${a.outfit || 0}">`}
     <p class="error" role="alert"></p><div class="row"><button class="btn">Save my character</button><button type="button" class="btn quiet" data-close>Not now</button></div></form>`);
 }
-const lookOf = (form) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit", "body"].map((k) => [k, Number(new FormData(form).get(k))]));
+const lookOf = (form) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit"].map((k) => [k, Number(new FormData(form).get(k))]));
 function exportCsv() {
   const cell = (v) => { let s = String(v); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replaceAll('"', '""')}"`; };
   const cols = new Map();
@@ -331,7 +328,7 @@ const ACTS = {
   async signout() {
     if (Object.keys(store.pending).length) { await store.flush(); if (Object.keys(store.pending).length) throw new Error("Some ticks haven't synced yet. Connect to the internet before signing out."); }
     await turnOffPush().catch(() => {});
-    await store.call("logout", {}); store.forget(); await window.caches?.delete("mine"); location.reload();
+    await store.call("logout", {}); store.forget(); location.reload();
   },
 };
 async function act(d) {
