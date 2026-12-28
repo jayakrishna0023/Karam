@@ -68,7 +68,17 @@ server.listen(0, "127.0.0.1", async () => {
   pushed.length = 0; tick(new Date(Date.now() + 10 * 60000 + 500));
   ok("timer notification", pushed.some((p) => p.to === "b" && /Time's up/.test(p.title)), pushed);
   await call("b", "note", { body: "hi" });
-  ok("note arrives as notification", pushed.some((p) => p.to === "a" && p.body === "hi"));
+  const msg = pushed.find((p) => p.to === "a" && p.body === "hi");
+  ok("message arrives as its own kind of notification", msg?.kind === "message" && msg.url === "/#msgs" && msg.title === "Bo", pushed);
+  ok("sender gets no notification", !pushed.some((p) => p.to === "b" && p.body === "hi"));
+  ok("reminders are a different kind", pushed.some((p) => p.kind === "reminder"), pushed);
+  const note = (await call("a", "state")).b.notes[0];
+  ok("message starts unread", note.body === "hi" && note.seen === false, note);
+  await call("b", "note/seen", { id: note.id });
+  ok("sender can't mark own message read", (await call("a", "state")).b.notes[0].seen === false);
+  await call("a", "note/seen", { id: note.id });
+  ok("sender sees it was read", (await call("b", "state")).b.notes[0].seen === true);
+  ok("knows partner can be reached", (await call("b", "state")).b.mateReachable === true);
   ok("other sites blocked", (await call("a", "note", { body: "x" }, { Origin: "https://evil.example" })).s === 403);
   ok("own public address allowed", (await call("a", "note", { body: "x" }, { Origin: "https://karam.example" })).s === 200);
   ok("broken origin blocked", (await call("a", "note", { body: "x" }, { Origin: "null" })).s === 403);

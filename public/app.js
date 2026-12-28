@@ -5,20 +5,20 @@ const mate = () => 1 - S.me;
 const dialog = $("dialog");
 
 /* ---------- tabs ---------- */
-const TABS = [["today", "Today", "sun"], ["todo", "To do", "list"], ["us", "Together", "heart"], ["more", "Settings", "gear"]];
+const TABS = [["today", "Today", "sun"], ["todo", "To do", "list"], ["msgs", "Messages", "chat"], ["us", "Together", "heart"], ["more", "Settings", "gear"]];
 let tab = TABS.some(([t]) => t === location.hash.slice(1)) ? location.hash.slice(1) : "today";
 function renderTabs() {
   const waiting = S.todos.filter((t) => t.who === 2 ? !t.done[S.me] : t.who === S.me && !t.done[S.me]).length, total = stepsIn(0) + stepsIn(1);
   const gift = SURPRISES.some((s) => s.at <= total && !S.opened.includes(s.at));
   $("app").dataset.tab = tab;
   $("tabs").innerHTML = TABS.map(([t, label, i]) => {
-    const n = t === "todo" ? waiting : 0, dot = t === "us" && gift;
-    return `<button data-key="tab-${t}" data-tab="${t}" ${t === tab ? 'aria-current="page"' : ""}>${icon(i)}<span>${label}</span>${n ? `<b class="badge">${n}<span class="sr"> waiting</span></b>` : dot ? '<b class="badge gift"><span class="sr">An envelope is ready</span></b>' : ""}</button>`;
+    const n = t === "todo" ? waiting : t === "msgs" ? unread().length : 0, dot = t === "us" && gift;
+    return `<button data-key="tab-${t}" data-tab="${t}" ${t === tab ? 'aria-current="page"' : ""}>${icon(i)}<span>${label}</span>${n ? `<b class="badge">${n}<span class="sr"> ${t === "msgs" ? "unread" : "waiting"}</span></b>` : dot ? '<b class="badge gift"><span class="sr">An envelope is ready</span></b>' : ""}</button>`;
   }).join("");
 }
 function showTab(t, keep = false) {
   tab = t; if (!keep) history.pushState(null, "", `#${t}`);
-  untuck(); render(); scrollTo(0, 0);
+  untuck(); hideToast(); shown = 0; render(); scrollTo(0, 0);
 }
 addEventListener("popstate", () => { if (S) showTab(TABS.some(([t]) => t === location.hash.slice(1)) ? location.hash.slice(1) : "today", true); });
 
@@ -119,19 +119,67 @@ function renderTodos() {
     ${openOnes.length ? `<ul class="habits">${openOnes.map(row).join("")}</ul>` : '<p class="muted">Nothing waiting. Add a one-off thing here and pick a time to be reminded.</p>'}
     ${old.length ? `<details ${wasOpen ? "open" : ""}><summary data-key="oldtodo">Finished (${old.length})</summary><ul class="habits">${old.map(row).join("")}</ul></details>` : ""}`;
 }
+/* ---------- messages ---------- */
+const unread = () => S.notes.filter((n) => n.from !== S.me && !n.seen);
+const reading = () => tab === "msgs" && !document.hidden;
+let newest = null, shown = 0; // newest message this page knows about, and the newest drawn
 function renderNotes() {
-  const draft = $("noteText")?.value || "", you = S.members[mate()] ? nameOf(mate()) : "your partner";
-  $("notes").innerHTML = `<h2>Notes to each other</h2>
-    <form class="line" id="noteForm"><label class="sr" for="noteText">Note for ${esc(you)}</label><input type="text" id="noteText" data-key="noteText" maxlength="280" autocomplete="off" placeholder="Something nice for ${esc(you)}"><button class="btn" data-key="send">Send note</button></form>
-    ${S.notes.slice(0, 6).map((n) => `<div class="note slot-${n.from}"><span class="mini">${figure(n.from, 1, "head")}</span><div>${esc(n.body)}<small>${esc(n.from === S.me ? "You" : nameOf(n.from))}, ${esc(whenText(n.at))}</small></div></div>`).join("") || '<p class="muted">No notes yet. Send the first one.</p>'}`;
+  const draft = $("noteText")?.value || "", here = !!S.members[mate()], you = here ? nameOf(mate()) : "your partner", list = [...S.notes].reverse();
+  const lastMine = S.notes.find((n) => n.from === S.me);
+  let was = "";
+  const rows = list.map((n) => {
+    const d = new Date(n.at), k = key(d), split = k === was ? "" : `<li class="when">${k === today ? "Today" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</li>`; was = k;
+    return `${split}<li class="msg ${n.from === S.me ? "own" : ""} slot-${n.from}"><p>${esc(n.body)}</p><small><span class="sr">${n.from === S.me ? "You" : esc(you)}, </span>${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${n === lastMine ? `, ${n.seen ? "seen" : "sent"}` : ""}</small></li>`;
+  }).join("");
+  $("notes").innerHTML = `<div class="head"><h2>${here ? esc(you) : "Messages"}</h2></div>${pushOn ? "" : askPush(`Get ${esc(you)}'s messages when the app is closed.`)}
+    ${rows ? `<ul class="chat">${rows}</ul>` : `<p class="muted">No messages yet. Say something nice to ${esc(you)}.</p>`}
+    <div class="compose">${here && !S.mateReachable ? `<p class="muted">${esc(you)} hasn't turned on notifications yet, so they'll see this when they open the app.</p>` : ""}
+    <div class="row quick">${QUICK.map((q, i) => `<button class="btn chip" data-key="mq${i}" data-quick="${i}">${esc(q)}</button>`).join("")}</div>
+    <form class="line" id="noteForm"><label class="sr" for="noteText">Message to ${esc(you)}</label><input type="text" id="noteText" data-key="noteText" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Message ${esc(you)}"><button class="btn" data-key="send">Send</button></form></div>`;
   $("noteText").value = draft;
+  const top = S.notes[0]?.id || 0;
+  if (tab === "msgs" && top !== shown) { shown = top; requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight)); }
 }
+// After each update: mark what's on screen as read, or announce what isn't.
+function checkMessages() {
+  const mine = unread(), top = S.notes[0]?.id || 0, fresh = newest === null ? [] : mine.filter((n) => n.id > newest);
+  newest = Math.max(newest || 0, top);
+  if (mine.length && reading()) { const id = mine[0].id; mine.forEach((n) => { n.seen = true; }); renderTabs(); store.call("note/seen", { id }).catch(() => {}); clearTray(); }
+  navigator.setAppBadge?.(unread().length).catch?.(() => {});
+  if (!fresh.length || document.hidden) return;
+  chime(); navigator.userActivation?.hasBeenActive && navigator.vibrate?.([60, 60, 60]);
+  if (tab === "msgs") { $("live").textContent = `${nameOf(mate())}: ${fresh[0].body}`; return; }
+  toast(fresh);
+}
+let toastTimer = 0;
+function toast(list) {
+  const t = $("toast"), who = nameOf(mate());
+  t.className = `slot-${mate()}`; t.dataset.tab = "msgs";
+  t.innerHTML = `<span class="mini">${figure(mate(), 1, "head")}</span><span><b>${esc(who)}${list.length > 1 ? `, ${list.length} new messages` : ""}</b>${esc(list[0].body)}</span>`;
+  if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); }
+  $("live").textContent = `Message from ${who}: ${list[0].body}`;
+  clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 7000);
+}
+function hideToast() { const t = $("toast"); if (t.showPopover && t.matches(":popover-open")) t.hidePopover(); }
+let sound = null;
+function chime() { // two soft notes, only once the page has been touched
+  if (!navigator.userActivation?.hasBeenActive) return;
+  try {
+    sound ||= new AudioContext();
+    [[784, 0], [1175, .13]].forEach(([f, at]) => { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.12, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .45); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .5); });
+  } catch { /* silent is fine */ }
+}
+async function clearTray() { try { const r = await navigator.serviceWorker?.getRegistration(); for (const n of await r?.getNotifications({ tag: "note" }) || []) n.close(); } catch { /* nothing to clear */ } }
+const askPush = (why) => !window.isSecureContext ? "" : isIOS && !installed ? `<div class="ask"><p>${why} On iPhone, tap Share, then Add to Home Screen, and open the app from there.</p></div>`
+  : !canPush ? "" : Notification.permission === "denied" ? `<div class="ask"><p>Notifications are blocked. Allow them for this app in your phone or browser settings.</p></div>`
+  : `<div class="ask"><p>${why}</p><button class="btn" data-key="ask-${tab}" data-act="pushon">Turn on notifications</button></div>`;
+function renderNudge() { $("nudge").innerHTML = pushOn || !pushChecked ? "" : askPush(`Hear from ${S.members[mate()] ? esc(nameOf(mate())) : "your partner"} and get your reminders.`); }
 
 /* ---------- notifications and install ---------- */
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isIOS = /iphone|ipad/i.test(navigator.userAgent);
 const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-let installEvent = null, pushOn = false;
+let installEvent = null, pushOn = false, pushChecked = false;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; if (S) renderReminders(); });
 addEventListener("appinstalled", () => { installEvent = null; if (S) renderReminders(); });
 async function checkPush() {
@@ -141,7 +189,8 @@ async function checkPush() {
     pushOn = !!sub && Notification.permission === "granted";
     if (pushOn) await store.call("push", { sub }); // make sure this device belongs to whoever is signed in
   } catch { /* try again next time */ }
-  if (S) renderReminders();
+  pushChecked = true;
+  if (S) render();
 }
 async function turnOnPush() {
   if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.");
@@ -149,7 +198,7 @@ async function turnOnPush() {
   const raw = atob(S.pushKey.replace(/-/g, "+").replace(/_/g, "/"));
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
   await store.call("push", { sub });
-  pushOn = true; renderReminders();
+  pushOn = true; render();
 }
 async function turnOffPush() {
   const reg = await navigator.serviceWorker.getRegistration(), sub = await reg?.pushManager.getSubscription();
@@ -177,7 +226,7 @@ function renderFooter() {
 function render() {
   if (!S.members[view]) view = S.me;
   const el = document.activeElement, focus = el?.dataset?.key, caret = el?.type === "text" ? el.selectionStart : null;
-  renderTabs(); renderScene(); renderPeople(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderNotes(); renderReminders(); renderFooter();
+  renderTabs(); renderScene(); renderPeople(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderNotes(); renderNudge(); renderReminders(); renderFooter(); checkMessages();
   if (focus && document.activeElement !== el) {
     const again = document.querySelector(`#app [data-key="${CSS.escape(focus)}"]`);
     again?.focus({ preventScroll: true });
@@ -272,7 +321,7 @@ const ACTS = {
   habits: editHabits, todo: addTodo, look: editLook, csv: exportCsv,
   async stop() { await store.call("timer", { clear: true }); S.timer = null; render(); },
   pushon: turnOnPush,
-  async pushoff() { await turnOffPush(); renderReminders(); },
+  async pushoff() { await turnOffPush(); render(); },
   async pushtest() { const r = await store.call("push/test", {}); if (!r.sent) throw new Error("The test didn't go through. Turn notifications off and on again."); },
   async install() { const e = installEvent; installEvent = null; await e?.prompt(); renderReminders(); },
   async copy() { await navigator.clipboard.writeText(S.code); $("live").textContent = "Code copied."; document.querySelector('[data-act="copy"]').textContent = "Copied"; },
@@ -293,7 +342,7 @@ async function act(d) {
   if (d.timer) { await store.call("timer", { habit: d.timer, count: count(S.me, today, d.timer) + 1 }); return refresh(); }
   if (d.todo) { const t = S.todos.find((x) => x.id === Number(d.todo)); await store.call("todo/tick", { id: t.id, done: !t.done[S.me] }); if (!t.done[S.me]) confetti(30); return refresh(); }
   if (d.remove) { await store.call("todo/remove", { id: Number(d.remove) }); return refresh(); }
-  if (d.quick) { await store.call("note", { body: QUICK[Number(d.quick)] }); $("live").textContent = "Sent."; confetti(25); live?.play("heart"); return refresh(); }
+  if (d.quick) { await store.call("note", { body: QUICK[Number(d.quick)] }); $("live").textContent = "Sent."; if (tab !== "msgs") confetti(25); live?.play("heart"); return refresh(); }
   if (d.act) return ACTS[d.act]();
 }
 document.addEventListener("click", async (e) => {
@@ -323,8 +372,8 @@ document.addEventListener("submit", async (e) => {
     const body = $("noteText").value.trim();
     if (!body) return $("noteText").focus();
     form.querySelector("button").disabled = true;
-    try { await store.call("note", { body }); $("noteText").value = ""; showError(null); $("live").textContent = "Note sent."; await refresh(); }
-    catch { showError("Your note wasn't sent. It's still in the box, so try again in a moment."); }
+    try { await store.call("note", { body }); $("noteText").value = ""; showError(null); $("live").textContent = "Message sent."; await refresh(); }
+    catch { showError("Your message wasn't sent. It's still in the box, so try again in a moment."); }
     finally { $("noteForm").querySelector("button").disabled = false; }
   }
   if (!FORMS[form.id]) return;
@@ -416,5 +465,8 @@ store.onSignedOut = () => location.reload();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (key(new Date()) !== today) refresh(); }, 30000);
 addEventListener("online", () => { if (S) { store.flush(); refresh(); } });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("message", (e) => { const t = e.data?.open; if (S && TABS.some(([x]) => x === t)) { showTab(t); refresh(); } }); // a notification was tapped
+}
 boot().catch((e) => gate(`<h1>Can't connect</h1><p>${esc(e.message)}</p><form><p class="error" role="alert"></p><button class="btn">Try again</button></form>`, boot));

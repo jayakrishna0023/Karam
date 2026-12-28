@@ -33,12 +33,13 @@
     <div id="alert" role="alert"></div>
     <div class="tab" data-for="today">
       <section id="people" class="people" aria-label="Whose day to show"></section>
+      <section id="nudge" aria-label="Notifications"></section>
       <section id="today" aria-label="Habits"></section>
     </div>
     <div class="tab" data-for="todo"><section id="todos" aria-label="To do"></section></div>
+    <div class="tab" data-for="msgs"><section id="notes" aria-label="Messages"></section></div>
     <div class="tab" data-for="us">
       <section id="surprise" aria-label="Surprise envelopes"></section>
-      <section id="notes" aria-label="Notes"></section>
       <section id="month" aria-label="Month"></section>
     </div>
     <div class="tab" data-for="more">
@@ -50,6 +51,7 @@
 </div>
 <div id="gate" hidden></div>
 <dialog id="dialog"></dialog>
+<button id="toast" popover="manual"></button>
 <div id="live" class="sr" aria-live="polite"></div>
 <canvas id="confetti" popover="manual" aria-hidden="true"></canvas>
 <script src="content.js"></script>

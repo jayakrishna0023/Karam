@@ -44,6 +44,7 @@ db.exec(`
   create table if not exists pushes (endpoint text primary key, slot integer not null references users(slot), sub text not null);
   create table if not exists sent (slot integer, day text, kind text, primary key (slot, day, kind));
 `);
+if (!db.prepare("pragma table_info(notes)").all().some((c) => c.name === "seen")) db.exec("alter table notes add column seen integer not null default 0");
 const get = (sql, ...a) => db.prepare(sql).get(...a);
 const all = (sql, ...a) => db.prepare(sql).all(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -117,11 +118,14 @@ const streams = new Set();
 const changed = () => { for (const s of streams) s.res.write("data: changed\n\n"); };
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|notify\.windows\.com|push\.services\.mozilla\.com)$/;
 
+// Each kind looks and buzzes differently on the phone (see sw.js) and opens its own section.
+const KINDS = { note: ["message", "/#msgs"], partner: ["cheer", "/#today"], todo: ["todo", "/#todo"] };
 async function push(slot, title, body, tag) {
+  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"], urgent = kind === "message";
   const rows = all("select endpoint, sub from pushes where slot = ?", slot);
   let ok = 0;
   await Promise.all(rows.map(async (r) => {
-    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag }), { TTL: 3600, timeout: 10000 }); ok++; }
+    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url }), { TTL: urgent ? 3 * 86400 : 3600, urgency: urgent ? "high" : "normal", timeout: 10000 }); ok++; }
     catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) run("delete from pushes where endpoint = ?", r.endpoint);
       else console.error("push failed:", e.statusCode || e.message);
@@ -217,9 +221,9 @@ const mine = {
   "GET /api/state": (_, me) => ({
     me, code: inviteCode, pushKey: vapid.publicKey,
     members: [0, 1].map((s) => { const u = user(s); return u ? { name: u.name, habits: u.habits, avatar: u.avatar } : null; }),
-    settings: user(me).settings, timer: user(me).timer || null, devices: get("select count(*) n from pushes where slot = ?", me).n,
+    settings: user(me).settings, timer: user(me).timer || null, devices: get("select count(*) n from pushes where slot = ?", me).n, mateReachable: !!get("select 1 from pushes where slot = ?", 1 - me),
     logs: [0, 1].map((s) => Object.fromEntries(all("select * from logs where slot = ?", s).map((r) => [r.day, { p: JSON.parse(r.progress), done: r.done, total: r.total }]))),
-    notes: all("select slot, body, at from notes order by id desc limit 20").map((n) => ({ from: n.slot, body: n.body, at: n.at })),
+    notes: all("select * from notes order by id desc limit 100").map((n) => ({ id: n.id, from: n.slot, body: n.body, at: n.at, seen: !!n.seen })),
     todos: all("select * from todos order by due is null, due, id").map((t) => ({ id: t.id, title: t.title, who: t.who, due: t.due, done: [!!t.done0, !!t.done1], author: t.author })),
     opened: all("select step from opened").map((o) => o.step),
   }),
@@ -255,10 +259,12 @@ const mine = {
   },
   "POST /api/open": (b) => { run("insert or ignore into opened values (?)", int(b.step, 1, 5000)); },
   "POST /api/note": (b, me) => {
-    const body = text(b.body, 280, "your note");
+    const body = text(b.body, 500, "your message");
     run("insert into notes (slot, body, at) values (?, ?, ?)", me, body, new Date().toISOString());
-    push(1 - me, `From ${user(me).name}`, body, "note");
+    push(1 - me, user(me).name, body, "note");
   },
+  // Marks messages sent to me as read, up to the newest one on my screen.
+  "POST /api/note/seen": (b, me) => { run("update notes set seen = 1 where slot = ? and id <= ? and seen = 0", 1 - me, int(b.id, 1, 1e9)); },
   "POST /api/todo": (b, me) => {
     const title = text(b.title, 120, "what needs doing"), who = int(b.who, 0, 2);
     if (get("select count(*) n from todos").n >= 300) throw new Oops(400, "The list is full. Remove some finished ones first.");
