@@ -15,9 +15,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app" hidden>
-  <header class="scene">
-    <svg id="scene" viewBox="0 0 400 400" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Two walkers on a shared path"></svg>
+<div id="app" data-tab="today" hidden>
+  <header class="hero">
+    <section id="stage" class="stage" aria-label="Your character">
+      <div id="stageBox"><canvas id="body3d" role="img" aria-label="Character"></canvas></div>
+      <p id="gear"></p>
+    </section>
+    <div class="scene"><svg id="scene" viewBox="0 0 400 400" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Two walkers on a shared path"></svg></div>
     <div class="scene-text">
       <p id="dayline"></p>
       <h1 id="headline"></h1>
@@ -25,20 +29,23 @@
     </div>
   </header>
   <main>
+    <nav id="tabs" aria-label="Sections"></nav>
     <div id="alert" role="alert"></div>
-    <section id="invite" aria-label="Invite"></section>
-    <section id="people" class="people" aria-label="Whose day to show"></section>
-    <section id="stage" class="stage" hidden aria-label="Your character">
-      <div id="stageBox"><canvas id="body3d" role="img" aria-label="Character"></canvas></div>
-      <p id="gear"></p>
-    </section>
-    <section id="today" aria-label="Habits"></section>
-    <section id="todos" aria-label="To do"></section>
-    <section id="surprise" aria-label="Surprise envelopes"></section>
-    <section id="month" aria-label="Month"></section>
-    <section id="notes" aria-label="Notes"></section>
-    <section id="reminders" aria-label="Reminders"></section>
-    <footer id="footer"></footer>
+    <div class="tab" data-for="today">
+      <section id="people" class="people" aria-label="Whose day to show"></section>
+      <section id="today" aria-label="Habits"></section>
+    </div>
+    <div class="tab" data-for="todo"><section id="todos" aria-label="To do"></section></div>
+    <div class="tab" data-for="us">
+      <section id="surprise" aria-label="Surprise envelopes"></section>
+      <section id="notes" aria-label="Notes"></section>
+      <section id="month" aria-label="Month"></section>
+    </div>
+    <div class="tab" data-for="more">
+      <section id="invite" aria-label="Invite"></section>
+      <section id="reminders" aria-label="Reminders"></section>
+      <section id="footer" aria-label="Your account"></section>
+    </div>
   </main>
 </div>
 <div id="gate" hidden></div>

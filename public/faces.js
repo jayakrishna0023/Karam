@@ -3,16 +3,16 @@
 // mood: 0 = just woke up, 1 = smiling (took a step), 2 = beaming (full day).
 const SKINS = [["#f3cdb0", "#dca582"], ["#e3b08a", "#c78c64"], ["#c98f68", "#a96f4a"], ["#a96f4a", "#875335"], ["#7c4e33", "#5d3823"]];
 const HAIR_COLORS = ["#1f1720", "#3b241c", "#6b4128", "#a5713d", "#8d8a94"];
-const HAIR_NAMES = ["Short", "Side sweep", "Curly", "Long", "Bun", "Braid"];
+const HAIR_NAMES = ["Short", "Side sweep", "Curly", "Long", "Bun", "Braid", "Long and wavy", "Ponytail"];
 const EXTRA_NAMES = ["None", "Glasses", "Beard", "Beard and glasses", "Bindi", "Earrings"];
-const OUTFIT_NAMES = ["T-shirt", "Hoodie", "Kurta", "Dress"];
+const OUTFIT_NAMES = ["T-shirt", "Hoodie", "Kurta", "Dress", "Jacket", "Saree"];
 const SHIRTS = [["#d0325a", "#a9234a"], ["#1769aa", "#0f5088"]];
 
 const PARTING = "M0-33C-17-37-30-24-27 6C-23-6-8-13 0-29C8-13 23-6 27 6C30-24 17-37 0-33Z";
 function hairBack(style, c) {
-  if (style === 3) return `<path d="M-30-4C-35-46 35-46 30-4C31 18 37 38 32 54C22 61-22 61-32 54C-37 38-31 18-30-4Z" fill="${c}"/>`;
+  if (style === 3 || style === 6) return `<path d="M-30-4C-35-46 35-46 30-4C31 18 37 38 32 54C22 61-22 61-32 54C-37 38-31 18-30-4Z" fill="${c}"/>`;
   if (style === 4) return `<circle cy="-38" r="13" fill="${c}"/><path d="M-28 4C-34-44 34-44 28 4Z" fill="${c}"/>`;
-  if (style === 5) return `<path d="M-29 8C-34-44 34-44 29 8Z" fill="${c}"/>`;
+  if (style === 5 || style === 7) return `<path d="M-29 8C-34-44 34-44 29 8Z" fill="${c}"/>`;
   return "";
 }
 function hairFront(style, c) {

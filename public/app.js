@@ -4,45 +4,63 @@ let cheer = null;
 const mate = () => 1 - S.me;
 const dialog = $("dialog");
 
+/* ---------- tabs ---------- */
+const TABS = [["today", "Today", "sun"], ["todo", "To do", "list"], ["us", "Together", "heart"], ["more", "Settings", "gear"]];
+let tab = TABS.some(([t]) => t === location.hash.slice(1)) ? location.hash.slice(1) : "today";
+function renderTabs() {
+  const waiting = S.todos.filter((t) => t.who === 2 ? !t.done[S.me] : t.who === S.me && !t.done[S.me]).length, total = stepsIn(0) + stepsIn(1);
+  const gift = SURPRISES.some((s) => s.at <= total && !S.opened.includes(s.at));
+  $("app").dataset.tab = tab;
+  $("tabs").innerHTML = TABS.map(([t, label, i]) => {
+    const n = t === "todo" ? waiting : 0, dot = t === "us" && gift;
+    return `<button data-key="tab-${t}" data-tab="${t}" ${t === tab ? 'aria-current="page"' : ""}>${icon(i)}<span>${label}</span>${n ? `<b class="badge">${n}<span class="sr"> waiting</span></b>` : dot ? '<b class="badge gift"><span class="sr">An envelope is ready</span></b>' : ""}</button>`;
+  }).join("");
+}
+function showTab(t, keep = false) {
+  tab = t; if (!keep) history.pushState(null, "", `#${t}`);
+  untuck(); render(); scrollTo(0, 0);
+}
+addEventListener("popstate", () => { if (S) showTab(TABS.some(([t]) => t === location.hash.slice(1)) ? location.hash.slice(1) : "today", true); });
+
 /* ---------- sections ---------- */
 function renderPeople() {
   $("people").innerHTML = [0, 1].map((s) => {
     const p = Math.round(share(s, today) * 100), here = !!S.members[s];
-    return `<button class="person slot-${s}" data-key="who${s}" data-who="${s}" aria-pressed="${view === s}" ${here ? "" : "disabled"}>
+    return `<button class="person slot-${s}" data-key="who${s}" ${here ? `data-who="${s}" aria-pressed="${view === s}"` : 'data-tab="more"'}>
       <span class="face"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="${p} 100" ${p ? "" : 'opacity="0"'}/></svg>${figure(s, mood(s, today), "head")}</span>
-      <span class="who"><b>${s === S.me ? "You" : esc(here ? nameOf(s) : "Not here yet")}</b><small>${here ? `${p}% today` : "Waiting for your invite"}</small></span></button>`;
+      <span class="who"><b>${s === S.me ? "You" : esc(here ? nameOf(s) : "Partner")}</b><small>${here ? `${p}% today` : "Tap to invite"}</small></span></button>`;
   }).join("");
 }
 /* ---------- the 3D character ---------- */
 let live = null, tucked = 0, stageSeen = true;
-const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "drink", walk: "walk", home: "walk", moon: "sleep", phone: "sleep", calm: "calm", star: "stretch", heart: "heart", chat: "wave", call: "wave" };
+const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "drink", walk: "walk", home: "walk", moon: "sleep", phone: "sleep", calm: "calm", star: "stretch", heart: "heart", chat: "talk", call: "talk", apple: "clap", leaf: "stretch", coin: "think" };
 const moveFor = (h) => MOVES[h?.icon] || "cheer";
 async function loadCharacter() {
   try {
     const mod = await import("/character.js");
-    $("stage").hidden = false;
     live = new mod.Stage($("body3d")); C3 = mod;
     new IntersectionObserver(([e]) => { stageSeen = e.isIntersecting; if (stageSeen) untuck(); }, { threshold: .35 }).observe($("stage"));
     if (S) render();
-  } catch (e) { console.warn("3D character unavailable, using drawings:", e.message); C3 = live = null; $("stage").hidden = true; }
+  } catch (e) { console.warn("3D character unavailable, using drawings:", e.message); C3 = live = null; $("app").classList.add("no3d"); }
 }
 function untuck() { clearTimeout(tucked); $("stageBox").classList.remove("tucked"); }
 // Act out a habit. If the stage has scrolled away, the character pops up in the corner to do it.
 function perform(move) {
   if (!live) return;
   live.play(move);
-  if (stageSeen || dialog.open) return;
+  if (stageSeen || dialog.open || tab !== "today") return;
   $("stageBox").classList.add("tucked");
   clearTimeout(tucked); tucked = setTimeout(untuck, 3800);
 }
 function renderStage() {
   if (!live) return;
-  const m = mood(view, today), n = stepsIn(view), next = C3.GEAR.find((g) => n < g.at), mine = view === S.me;
+  const m = mood(view, today), n = stepsIn(view), next = [...C3.GEAR, ...C3.GROWS].sort((x, y) => x.at - y.at).find((g) => n < g.at), mine = view === S.me;
   const busy = mine && S.timer ? habitsOf(S.me).find((h) => h.id === S.timer.habit) : null;
   $("stage").className = `stage mood-${m}`;
+  live.off = tab !== "today"; // rest while another section is open
   live.set(avatarOf(view), view, m, n); live.hold(busy ? moveFor(busy) : null);
   $("body3d").setAttribute("aria-label", `${nameOf(view)}'s character looks ${["sleepy", "happy", "overjoyed"][m]}`);
-  $("gear").textContent = next ? `${next.at - n} more ${next.at - n === 1 ? "step" : "steps"} and ${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}.` : `${mine ? "You've" : `${nameOf(view)} has`} earned everything there is to wear.`;
+  $("gear").textContent = next ? `${next.at - n} more ${next.at - n === 1 ? "step" : "steps"} and ${C3.GROWS.includes(next) ? `${next.name} appears here` : `${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}`}.` : `${mine ? "You've" : `${nameOf(view)} has`} earned every gift on the island.`;
 }
 function habitRow(h) {
   const mine = view === S.me, n = count(view, day, h.id), full = n >= h.target;
@@ -57,9 +75,14 @@ function habitRow(h) {
   const clock = !mine || h.unit !== "min" || day !== today || full ? "" : timer
     ? `<div class="timer"><span>Timer: <b data-ends="${timer.ends}">${left(timer.ends)}</b></span><button class="btn quiet" data-key="stop" data-act="stop">Stop</button></div>`
     : `<div class="timer"><button class="btn quiet" data-key="t-${esc(h.id)}" data-timer="${esc(h.id)}">Start ${h.per} min timer</button></div>`;
-  return `<li class="habit ${full ? "done" : ""}"><span class="ico">${icon(h.icon)}</span>
+  return `<li class="habit ${full ? "done" : ""} ${h.target > 1 || h.per > 1 ? "" : "single"}"><span class="ico">${icon(h.icon)}</span>
     <div><h3>${esc(h.name)}</h3><p>${n || !mine ? amount(h, n) : esc(h.low || "Any progress counts.")}</p></div>
     <div class="taps ${h.target > 1 ? "wide" : ""}">${taps}</div>${clock}</li>`;
+}
+// One segment per habit, filling as that habit does.
+function dayBar() {
+  const hs = habitsOf(view), done = hs.filter((h) => count(view, day, h.id) >= h.target).length;
+  return `<div class="daybar" role="img" aria-label="${done} of ${hs.length} habits finished">${hs.map((h) => `<i><b style="transform:scaleX(${Math.min(1, count(view, day, h.id) / h.target)})"></b></i>`).join("")}<span>${done} of ${hs.length}</span></div>`;
 }
 function renderToday() {
   const mine = view === S.me, who = nameOf(view);
@@ -72,7 +95,7 @@ function renderToday() {
     <div class="head"><h2>${esc(title)}</h2><div class="row">${day === today ? "" : '<button class="btn quiet" data-key="back" data-act="today">Back to today</button>'}${mine ? '<button class="btn quiet" data-key="edit" data-act="habits">Edit my habits</button>' : ""}</div></div>
     <p class="cheer ${mine && cheer?.fresh ? "new" : ""}">${esc(text)}</p>
     ${mine ? "" : `<div class="row quick">${QUICK.map((q, i) => `<button class="btn chip" data-key="q${i}" data-quick="${i}">${esc(q)}</button>`).join("")}</div><p class="lock">${icon("lock")} Only ${esc(who)} can tick these.</p>`}
-    <ul class="habits ${mine ? "" : "locked"}">${habitsOf(view).map(habitRow).join("")}</ul>`;
+    ${dayBar()}<ul class="habits ${mine ? "" : "locked"}">${habitsOf(view).map(habitRow).join("")}</ul>`;
   if (cheer) cheer.fresh = false;
 }
 function whenText(iso) {
@@ -149,12 +172,12 @@ function renderReminders() {
 }
 function renderFooter() {
   $("invite").innerHTML = S.members[mate()] ? "" : `<div class="panel"><h2>Bring your partner</h2><p>They open this same address, choose Create account and enter this code:</p><p class="code">${esc(S.code)}</p><button class="btn" data-key="copy" data-act="copy">Copy code</button></div>`;
-  $("footer").innerHTML = '<button class="btn quiet" data-key="look" data-act="look">Change my character</button><button class="btn quiet" data-key="csv" data-act="csv">Export for Excel</button><button class="btn quiet" data-key="out" data-act="signout">Sign out</button>';
+  $("footer").innerHTML = `<h2>You</h2><div class="me"><span class="mini big">${figure(S.me, 1, "head")}</span><div><h3>${esc(nameOf(S.me))}</h3><p class="muted">${stepsIn(S.me)} ${stepsIn(S.me) === 1 ? "day" : "days"} on the path</p></div><button class="btn" data-key="look" data-act="look">Change my character</button></div><div class="row"><button class="btn quiet" data-key="csv" data-act="csv">Export for Excel</button><button class="btn quiet" data-key="out" data-act="signout">Sign out</button></div>`;
 }
 function render() {
   if (!S.members[view]) view = S.me;
   const el = document.activeElement, focus = el?.dataset?.key, caret = el?.type === "text" ? el.selectionStart : null;
-  renderScene(); renderPeople(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderNotes(); renderReminders(); renderFooter();
+  renderTabs(); renderScene(); renderPeople(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderNotes(); renderReminders(); renderFooter();
   if (focus && document.activeElement !== el) {
     const again = document.querySelector(`#app [data-key="${CSS.escape(focus)}"]`);
     again?.focus({ preventScroll: true });
@@ -261,8 +284,9 @@ const ACTS = {
 };
 async function act(d) {
   if (d.habit) return setCount(d.habit, Number(d.i) + 1 === count(S.me, day, d.habit) ? Number(d.i) : Number(d.i) + 1); // tapping the last filled one undoes it
+  if (d.tab) return showTab(d.tab);
   if (d.who) { view = Number(d.who); cheer = null; return render(); }
-  if (d.day) { day = d.day; cheer = null; render(); return $("today").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" }); }
+  if (d.day) { day = d.day; view = S.me; cheer = null; showTab("today"); return $("today").scrollIntoView({ block: "start" }); }
   if (d.month) { const [y, m] = month.split("-").map(Number); month = key(new Date(y, m - 1 + Number(d.month), 1)).slice(0, 7); return render(); }
   if (d.open) return openSurprise(Number(d.open));
   if (d.close !== undefined) return dialog.close();
