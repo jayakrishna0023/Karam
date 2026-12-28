@@ -25,16 +25,18 @@ const STYLES = [["short"], ["quiff"], ["curly"], ["long"], ["tied", "bun"], ["br
 const HAIRTEX = { tied: "tail", back: "long", bun: "long" };
 
 /* ---------- loading ---------- */
-const files = {}, tex = {};
+const files = {}, tex = {}, real = {}; // real: whose own fitted face was loaded
 const TEX = ["skin-him", "skin-her", "body-him", "body-her", "beard", "eye", "teeth", "brows-him", "brows-her", "lash-him", "lash-her", "shirt", "shirt-n", "jacket", "jacket-n", "jeans-him", "jeans-her", "cloth-him-n", "cloth-her-n", "shoes", "boots", "hair-short", "hair-quiff", "hair-curly", "hair-long", "hair-tail", "hair-braid"];
-export async function loadPeople(base = "/") {
+// "mine" is a private folder with faces fitted to the two people; without it the public ones are used.
+export async function loadPeople(base = "/", mine = null) {
   const one = async (who) => {
-    const r = await fetch(`${base}${who}.bin`); if (!r.ok) throw new Error(`${who} didn't load`);
+    let r = mine && await fetch(`${mine}${who}.bin`).catch(() => null); real[who] = !!r?.ok; if (!real[who]) r = await fetch(`${base}${who}.bin`); if (!r.ok) throw new Error(`${who} didn't load`);
     const b = await r.arrayBuffer(), n = new Uint32Array(b, 0, 1)[0], head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
     files[who] = { ...head, b, o: 4 + n, geo: {} };
   };
   const loader = new THREE.TextureLoader();
-  await Promise.all([one("him"), one("her"), ...TEX.map(async (n) => { const t = tex[n] = await loader.loadAsync(`${base}${n}.webp`); if (!n.endsWith("-n")) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.keep = true; })]);
+  await Promise.all([one("him"), one("her")]);
+  await Promise.all([...TEX.map(async (n) => { const own = /^(skin|body)-/.test(n) && real[n.slice(5)], t = tex[n] = await loader.loadAsync(`${own ? mine : base}${n}.webp`); if (!n.endsWith("-n")) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.userData.keep = true; })]);
 }
 function geometry(F, name) {
   if (F.geo[name]) return F.geo[name];
@@ -83,7 +85,7 @@ function badge(r) { const s = new THREE.Shape(); s.moveTo(0, -r); s.bezierCurveT
 const skins = {};
 function skinMap(who, beard) { // the beard is laid over the skin once and kept
   const k = who + beard; if (skins[k]) return skins[k]; if (!beard) return (skins[k] = tex["skin-" + who]);
-  const a = tex["skin-" + who].image, c = document.createElement("canvas"); c.width = a.width; c.height = a.height; const g = c.getContext("2d"); g.drawImage(a, 0, 0); if (who === "him") g.drawImage(tex.beard.image, 0, 0, c.width, c.height);
+  const a = tex["skin-" + who].image, c = document.createElement("canvas"); c.width = a.width; c.height = a.height; const g = c.getContext("2d"); g.drawImage(a, 0, 0); if (who === "him" && !real.him) g.drawImage(tex.beard.image, 0, 0, c.width, c.height);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return (skins[k] = t);
 }
 // Skin lets a little red light through where it turns away from the lamp.
@@ -110,12 +112,12 @@ export function build(avatar, slot, steps = 0) {
   wear("head", skinMat(skinMap(who, beard), tint));
   const bodyM = skinMat(tex["body-" + who], tint); wear("arms", bodyM); wear("collar", bodyM); if (o === 3 || o === 5) wear("legs", bodyM);
   const laid = a.hair === 1 || a.hair === 6, strand = (n) => new THREE.MeshPhysicalMaterial({ map: tex[n], color: hairC.clone().multiplyScalar(laid ? .8 : 1.5), roughness: .48, side: THREE.DoubleSide, alphaTest: .4, envMapIntensity: laid ? .4 : 1, sheen: laid ? .1 : .5, sheenRoughness: .4, sheenColor: hairC.clone().lerp(new THREE.Color("#caa58a"), .3) });
-  const browM = new THREE.MeshStandardMaterial({ map: tex["brows-" + who], color: hairC.clone().lerp(new THREE.Color("#fff"), .25), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: .8 }); wear("brows", browM).castShadow = false;
+  const browM = new THREE.MeshStandardMaterial({ map: tex["brows-" + who], color: hairC.clone().lerp(new THREE.Color("#fff"), .25), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: .8 }); if (!real[who]) wear("brows", browM).castShadow = false;
   wear("lash", new THREE.MeshBasicMaterial({ map: tex["lash-" + who], color: "#0b0706", transparent: true, depthWrite: false, side: THREE.DoubleSide })).castShadow = false; wear("teeth", mat("#ffffff", .35, { map: tex.teeth }));
   const H = B.head, hp = at("head"), eg = geometry(F, "eyes"), eyes = ["eye0", "eye1"].map((k, i) => {
     const c = F[k], e = group(H, c[0] - hp[0], c[1] - hp[1], c[2] - hp[2]); let g = F.geo["ball" + i];
     if (!g) { const p = eg.attributes.position, ix = eg.index.array, pick = []; for (let t = 0; t < ix.length; t += 3) if ((p.getX(ix[t]) > 0) === !!i) pick.push(ix[t], ix[t + 1], ix[t + 2]); g = new THREE.BufferGeometry(); g.setAttribute("position", p.clone()); g.setAttribute("normal", eg.attributes.normal); g.setAttribute("uv", eg.attributes.uv); g.setIndex(pick); g.translate(-c[0], -c[1], -c[2]); g.userData.keep = true; F.geo["ball" + i] = g; }
-    mesh(g, new THREE.MeshPhysicalMaterial({ map: tex.eye, roughness: .5, clearcoat: .55, clearcoatRoughness: .04, envMapIntensity: .45 }), e).castShadow = false; return e;
+    mesh(g, new THREE.MeshPhysicalMaterial({ map: tex.eye, color: "#ded6d0", roughness: .5, clearcoat: .55, clearcoatRoughness: .04, envMapIntensity: .45 }), e).castShadow = false; return e;
   });
   /* hair */
   for (const s of STYLES[a.hair] || STYLES[0]) if (s !== "bun" && s !== "waves") wear(s, strand("hair-" + (HAIRTEX[s] || s)));
@@ -123,15 +125,20 @@ export function build(avatar, slot, steps = 0) {
   if (a.hair === 4) { const c = [0, F.top - hp[1] - .035, F.lobe[2] - hp[2] - .075]; const bm = mat(hairC.clone().multiplyScalar(1.1), .5); ball(.04, bm, H, ...c); for (let i = 0; i < 9; i++) { const t = mesh(new THREE.TorusGeometry(.031, .0125, 8, 26), bm, H, ...c); t.rotation.set(i * .7, i * 1.1, i); } }
   // Hand-laid locks: each one runs over the skull from a root to a tip, lifting off it on the way.
   const cy = F.eye1[1] + .032, cz = F.lobe[2] + .022, rx = F.headX * .93, ry = F.top - cy, rz = F.brow[2] - cz, skull = (side, up, k) => { const n = V(sin(side) * cos(up), sin(up), cos(side) * cos(up)); return V(n.x * rx * k - hp[0], cy + n.y * (n.y > 0 ? ry : ry * 1.2) * k - hp[1], cz + n.z * (n.z > 0 ? rz : rz * 1.18) * k - hp[2]); };
+  // Rows of fine hair rooted on the real hairline, following the head's own surface.
+  const rooted = () => { const p = geometry(F, "head").attributes.position, dirs = []; for (let i = 0; i < p.count; i++) { const d = V(p.getX(i), p.getY(i) - cy, p.getZ(i) - cz), r = d.length(); if (d.y > -.05 && abs(p.getX(i)) < F.headX * .97) dirs.push([d.divideScalar(r), r]); }
+    return (side, up, lift) => { const n = V(sin(side) * cos(up), sin(up), cos(side) * cos(up)); let w = 0, s = 0; for (const [d, r] of dirs) { const k = exp((d.dot(n) - 1) * 900); w += k; s += k * r; } return n.multiplyScalar(s / w + lift).add(V(-hp[0], cy - hp[1], cz - hp[2])); }; };
   const paths = [], lay = (pts, r, flat = .55) => paths.push([pts, r, flat]);
   const over = (a0, u0, a1, u1, lift, r, seed, curl = .004) => { const pts = []; for (let i = 0; i <= 7; i++) { const t = i / 7, p = skull(a0 + (a1 - a0) * t, u0 + (u1 - u0) * t, (a.hair === 1 ? 1.05 : 1.03) + lift * sin(PI * min(1, .12 + t * .86)) * (1 - .25 * t)); p.x += curl * sin(t * 6 + seed) * t; p.y += curl * cos(t * 5 + seed * 1.7) * t; pts.push(p); } lay(pts, r); };
+  const root0 = (a0, u0, a1, u1, l0, l1, r, seed, on) => { const pts = []; for (let i = 0; i <= 6; i++) { const t = i / 6, p = on(a0 + (a1 - a0) * t, u0 + (u1 - u0) * t, l0 + (l1 - l0) * smooth(0, .7, t)); p.x += .002 * sin(t * 5 + seed) * t; pts.push(p); } lay(pts, r, .5); };
   const made = (n) => F.geo[`locks${a.hair}${n}`];
   if (a.hair === 1 && !made("head")) for (let i = 0; i < 420; i++) { // thick on top, swept forward and across, falling over the hairline
     const k = noise(i), q = noise(i + 500), z = noise(i + 900), x0 = (k - .5) * 2.1, front = q < .5; // front row makes the fringe
-    const u0 = front ? 1.25 - .25 * z : 1.45 - .15 * z, a0 = front ? x0 + .2 : x0 * 1.7 + (z > .5 ? PI : 0) * (abs(x0) > .5 ? .6 : .9) * Math.sign(x0 || 1), a1 = x0 * 1.02 - .2, u1 = front ? .50 + .20 * sin(x0 * 1.5 + 1.1) + .24 * z - .12 * abs(x0) : .92 + .2 * z;
+    const u0 = front ? 1.25 - .25 * z : 1.45 - .15 * z, a0 = front ? x0 + .2 : x0 * 1.7 + (z > .5 ? PI : 0) * (abs(x0) > .5 ? .6 : .9) * Math.sign(x0 || 1), a1 = x0 * 1.02 - .2, u1 = front ? .10 + .13 * sin(x0 * 1.6 + .7) + .30 * z : .92 + .2 * z;
     over(a0, u0, a1, u1, (front ? .13 : .09) + .13 * noise(i + 40), .0040 + .0032 * noise(i + 70), x0 * 5 + z, .009); }
   if (a.hair === 6 && !made("head")) {
-    for (let i = 0; i < 320; i++) { const s = i % 2 ? 1 : -1, k = noise(i), z = noise(i + 300); over(s * (.03 + .30 * k * k), 1.32 - .86 * k + .08 * z, s * (1.75 + .5 * z), .62 - .75 * k + .25 * z, .045 + .035 * z, .0026 + .0018 * noise(i + 9), i * 1.3, .0015); } // drawn back from a soft middle parting
+    const on = rooted(); for (let i = 0; i < 420; i++) { const s = i % 2 ? 1 : -1, k = noise(i + 60), z = noise(i + 360), x = 1.12 * k; root0(s * (x - .07), .34 - .46 * x * x + .08 * z, s * (x + .8 + .3 * k), .92 - .85 * k + .15 * z, -.0005, .008 + .009 * k + .004 * z, .0020 + .0016 * noise(i + 17), i, on); }
+    for (let i = 0; i < 320; i++) { const s = i % 2 ? 1 : -1, k = noise(i), z = noise(i + 300); over(s * (.03 + .30 * k * k), 1.32 - .86 * k + .08 * z, s * (1.75 + .5 * z), .62 - .75 * k + .25 * z, .022 + .026 * z, .0026 + .0018 * noise(i + 9), i * 1.3, .0015); } // drawn back from a soft middle parting
     const [lx, , lz] = F.lobe, ey = F.eye1[1]; for (const s of [-1, 1]) for (let i = 0; i < 7; i++) lay([[s * (.046 + i * .003), ey + .066, lz + .072 - i * .006], [s * (lx * .90 + .002 * i), ey + .03, lz + .046 - i * .005], [s * (lx * .95 + .004 * sin(i)), ey - .02 - .006 * i, lz + .030 - i * .003], [s * (lx * .93 + .005 * sin(i * 2)), ey - .055 - .012 * i, lz + .026 - i * .003], [s * (lx * .86 + .006 * cos(i)), ey - .085 - .016 * i, lz + .020 - i * .002]].map(([x, y, z]) => V(x - hp[0], y - hp[1], z - hp[2])), .0011, .7);
   }
   const bundle = (list, parent) => { // all locks as one mesh, each a slightly different shade
@@ -172,14 +179,18 @@ export function build(avatar, slot, steps = 0) {
     for (const s of [-1, 1]) { const r = group(H, s * (ex + .003), y, z); r.rotation.y = s * .12; const ring = mesh(new THREE.TorusGeometry(.0235, .0014, 8, 40), f, r); ring.scale.y = .86; mesh(new THREE.CircleGeometry(.023, 32), glass, r).castShadow = false; lock([V(s * (ex + .025), y + .004, z - .004), V(s * (F.headX * .95), y + .004, z - .05), V(s * F.headX * .97, y - .002, F.lobe[2] - hp[2] - .005)], () => .0014, f, H); }
     lock([V(-ex + .021, y + .003, z + .002), V(0, y + .007, z + .005), V(ex - .021, y + .003, z + .002)], () => .0013, f, H);
   }
-  if (a.extra === 4) ball(.0026, mat(body ? "#d9822b" : "#4a0f1e", .35), H, 0, F.brow[1] - .006 - hp[1], F.brow[2] - hp[2] + .0002, 1, 1, .45);
+  if (a.extra === 4) ball(.0026, mat(body ? "#d9822b" : "#e0bd78", .35), H, 0, F.brow[1] - .009 - hp[1], F.brow[2] - hp[2] + .0002, 1, 1, .45);
   if (a.extra === 4 || a.extra === 5) for (const s of [-1, 1]) { // jhumkas
     const drop = group(H, s * (F.lobe[0] + .001) - hp[0], F.lobe[1] + .004 - hp[1], F.lobe[2] + .003 - hp[2]); sways.push({ node: drop, hang: .9, give: 1.4 }); ball(.0042, gold, drop, 0, 0, 0); mesh(new THREE.TorusGeometry(.005, .0009, 8, 22), gold, drop, 0, -.007, 0);
     const bell = mesh(new THREE.LatheGeometry([[.0005, .012], [.004, .0105], [.0075, .006], [.0095, 0], [.0088, -.0008]].map(([x, y]) => new THREE.Vector2(x, y)), 22), gold, drop, 0, -.025, 0); gold.side = THREE.DoubleSide; bell.castShadow = false; for (let i = 0; i < 9; i++) ball(.0014, gold, drop, sin(i * .698) * .0085, -.0275, cos(i * .698) * .0085);
   }
   if (o === 5) { // antique gold choker
-    const old = mat("#b98a35", .36, { metalness: .9 }), n = 46; for (let row = 0; row < 3; row++) lock(Array.from({ length: 40 }, (_, i) => ringAt(i, .004 + row * .0035, .021 - row * .0125)), () => .0018, old, S, 1, true, 6);
-    const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(.0042, 8, 6), old, n * 3), M = new THREE.Matrix4(); let c = 0; for (let row = 0; row < 3; row++) for (let i = 0; i < n; i++) { const k = i / n * 40, i0 = Math.floor(k), p = ringAt(i0, .006 + row * .0035, .0155 - row * .012).lerp(ringAt(i0 + 1, .006 + row * .0035, .0155 - row * .012), k - i0), s = row === 2 ? 1.15 : .85 + .25 * noise(i + row * 9); M.makeScale(s, s * (row === 2 ? 1.5 : 1), s * .7).setPosition(p); beads.setMatrixAt(c++, M); } S.add(beads); beads.castShadow = true;
+    const lace = paint("lace", 2048, 256, (g, w, h) => { // pierced gold: scrolls, flowers and a scalloped edge
+      const N = 24, s = w / N, gold2 = (v) => `rgb(${v},${v * .74 | 0},${v * .34 | 0})`, ring = (x, y, r, lw, v) => { g.lineWidth = lw; g.strokeStyle = gold2(v); g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); }, dot = (x, y, r, v) => { g.fillStyle = gold2(v); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+      g.clearRect(0, 0, w, h); for (let i = -1; i <= N; i++) { const x = (i + .5) * s; for (const [y, r] of [[52, 27], [112, 32], [176, 34]]) { ring(x, y, r, 11, 150); ring(x, y, r, 5, 250); for (let k = 0; k < 6; k++) dot(x + cos(k * 1.047) * r * .52, y + sin(k * 1.047) * r * .52, 8, 215); dot(x, y, 7, 255); ring(x + s / 2, y + 28, 15, 9, 170); ring(x + s / 2, y + 28, 15, 4, 245); dot(x + s / 2, y + 28, 6, 235); } for (const y of [10, 22]) for (let k = 0; k < 5; k++) dot(x + (k - 2) * s / 5, y, 8, 200 + 50 * (k % 2)); dot(x, 222, 14, 215); dot(x, 244, 9, 250); dot(x + s / 2, 226, 9, 235); }
+    }), lm = new THREE.MeshStandardMaterial({ map: lace, bumpMap: lace, bumpScale: 3, metalness: .85, roughness: .34, alphaTest: .45, side: THREE.DoubleSide }), lp = [], lu = [], li = []; for (let i = 0; i <= 80; i++) for (let j = 0; j <= 4; j++) { const p = ringAt(i / 2, .005 + j * .0032, .026 - j * .0125); lp.push(p.x, p.y, p.z); lu.push(i / 80, 1 - j / 4); if (i < 80 && j < 4) { const q = i * 5 + j; li.push(q, q + 1, q + 5, q + 1, q + 6, q + 5); } }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute("uv", new THREE.Float32BufferAttribute(lu, 2)); lg.setIndex(li); lg.computeVertexNormals(); mesh(lg, lm, S);
+    const old = mat("#b98a35", .36, { metalness: .9 }); lock(Array.from({ length: 40 }, (_, i) => ringAt(i, .004, .027)), () => .0016, old, S, 1, true, 6);
   }
   if (o === 4) { // lanyard, watch and bracelet
     const red = mat("#c8202c", .7), low = C.y0 + .155; loop(low, .013, red, .015);

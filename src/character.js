@@ -89,7 +89,7 @@ class Actor {
     if (t > this.blink) this.blink = t + (Math.random() < .18 ? .3 : 2.1 + Math.random() * 3.2);
     const gap = this.blink - t, blinking = !snap && gap < .16 ? 1 - abs(gap - .08) / .08 : 0, m = MOUTHS[goal.mouth || "soft"], fast = snap ? 1 : 1 - exp(-dt * 11);
     for (const x of MUSCLES) this.lips[x] += ((m[x] || 0) - this.lips[x]) * fast;
-    const say = n.talk * (.13 + .13 * sin(t * 13) * sin(t * 7.3 + 1)), drop = max(0, -this.eye.y) * .3, F = { ...this.lips, open: this.lips.open + say, blinkR: min(1, max(n.lid + drop, blinking)), blinkL: min(1, max(n.lid + drop, blinking, n.wink)), browUp: max(0, n.brow), browSad: n.tilt, wide: max(0, this.eye.y) * .3 }; F.squint *= 1 - max(F.blinkL, F.blinkR);
+    const say = n.talk * (.13 + .13 * sin(t * 13) * sin(t * 7.3 + 1)), drop = max(0, -this.eye.y) * .3, F = { ...this.lips, open: this.lips.open + say, blinkR: min(1, max(n.lid + drop, blinking)), blinkL: min(1, max(n.lid + drop, blinking, n.wink)), browUp: max(0, n.brow), browSad: n.tilt, wide: max(0, this.eye.y) * .3 }; F.squint *= .35 * (1 - max(F.blinkL, F.blinkR));
     for (const f of faces) for (const x in f.dict) f.morphTargetInfluences[f.dict[x]] = F[x] || 0;
     eyes.forEach((e) => e.rotation.set(-this.eye.y * .24, this.eye.x * .36, 0));
     // Hair, earrings and the scarf hang from gravity and lag behind every move.

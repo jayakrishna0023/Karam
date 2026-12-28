@@ -27,3 +27,5 @@ The 3D people live in `src/people.js`, the hilltop and sky in `src/land.js`, and
 3. `instabox-port publish 5317 --name karam`, then put that host name in `.env` as `DOMAIN` and repeat step 2.
 
 Reminders are only sent while the machine is awake.
+
+To use faces of your own, put `him.bin`, `her.bin` and the `skin-` and `body-` textures in `mine/` inside the data folder. They are only sent to the two signed-in people and are never part of this repository.

@@ -1,15 +1,15 @@
 // Keeps the app opening with no signal, and shows notifications.
-const CACHE = "sbs-5";
+const CACHE = "sbs-6";
 const SHELL = ["/", "/style.css", "/content.js", "/faces.js", "/core.js", "/store.js", "/app.js", "/character.js", "/icon-192.png", "/note-message.png", "/note-reminder.png", "/note-cheer.png", "/manifest.webmanifest", "/people/him.bin", "/people/her.bin",
   ...["skin-him", "skin-her", "body-him", "body-her", "beard", "eye", "teeth", "brows-him", "brows-her", "lash-him", "lash-her", "shirt", "shirt-n", "jacket", "jacket-n", "jeans-him", "jeans-her", "cloth-him-n", "cloth-her-n", "shoes", "boots", "hair-short", "hair-quiff", "hair-curly", "hair-long", "hair-tail", "hair-braid"].map((n) => `/people/${n}.webp`)];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
-self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== "mine").map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
   if (url.pathname.startsWith("/people/")) return e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request))); // big and unchanging: keep one copy per version
   e.respondWith(fetch(e.request).then((res) => {
-    if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy))); }
+    if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(url.pathname.startsWith("/mine/") ? "mine" : CACHE).then((c) => c.put(e.request, copy))); }
     return res;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || Response.error())));
 });

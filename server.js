@@ -307,6 +307,7 @@ const PUBLIC = path.join(__dirname, "public");
 const files = new Map(fs.readdirSync(PUBLIC).filter((f) => TYPES[path.extname(f)]).map((f) => [`/${f}`, path.join(PUBLIC, f)]));
 for (const f of fs.readdirSync(path.join(PUBLIC, "people"))) if (TYPES[path.extname(f)]) files.set(`/people/${f}`, path.join(PUBLIC, "people", f));
 files.set("/", path.join(PUBLIC, "index.html"));
+const OWN = /^\/mine\/(him\.bin|her\.bin|(skin|body)-(him|her)\.webp)$/;
 
 const cache = new Map(); // compressed copies, refreshed when a file changes
 function page(file) {
@@ -331,11 +332,14 @@ const server = http.createServer(async (req, res) => {
   const json = (status, body) => { res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(body ?? { ok: true })); };
   try {
     const url = req.url.split("?")[0], route = `${req.method} ${url}`;
+    const token = tokenOf(req), session = token && get("select slot, seen from sessions where hash = ?", sha(token));
     if (!url.startsWith("/api/")) {
-      const file = files.get(url);
-      if (!file || req.method !== "GET") { res.writeHead(404); return res.end("Not found"); }
+      const own = OWN.test(url); // faces made from the couple's photos: signed-in people only
+      if (own && !session) { res.writeHead(401, { "Cache-Control": "no-store" }); return res.end("Please sign in."); }
+      const file = own ? path.join(DATA, url) : files.get(url);
+      if (!file || req.method !== "GET" || own && !fs.existsSync(file)) { res.writeHead(404); return res.end("Not found"); }
       const data = page(file), zip = data.gz && /\bgzip\b/.test(req.headers["accept-encoding"] || "");
-      const head = { "Content-Type": TYPES[path.extname(file)], "Cache-Control": "no-cache", ETag: data.tag, Vary: "Accept-Encoding" };
+      const head = { "Content-Type": TYPES[path.extname(file)], "Cache-Control": own ? "private, no-cache" : "no-cache", ETag: data.tag, Vary: "Accept-Encoding" };
       if (req.headers["if-none-match"] === data.tag) { res.writeHead(304, head); return res.end(); }
       if (zip) head["Content-Encoding"] = "gzip";
       res.writeHead(200, head);
@@ -349,7 +353,6 @@ const server = http.createServer(async (req, res) => {
     }
     if (Object.hasOwn(open, route)) return json(200, open[route](req.method === "POST" ? await readBody(req) : {}, req, res));
 
-    const token = tokenOf(req), session = token && get("select slot, seen from sessions where hash = ?", sha(token));
     if (!session) throw new Oops(401, "Please sign in.");
     if (Date.now() - session.seen > 86400000) { run("update sessions set seen = ? where hash = ?", Date.now(), sha(token)); res.setHeader("Set-Cookie", cookie(token, YEAR)); }
     const me = session.slot;

@@ -37,7 +37,7 @@ const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "dr
 const moveFor = (h) => MOVES[h?.icon] || "cheer";
 async function loadCharacter() {
   try {
-    const mod = await import("/character.js"); await mod.loadPeople("/people/");
+    const mod = await import("/character.js"); await mod.loadPeople("/people/", "/mine/");
     live = new mod.Stage($("body3d")); C3 = mod;
     live.onpick = (s) => { if (view !== s) { view = s; cheer = null; render(); } }; // tap a person to see their day
     new IntersectionObserver(([e]) => { stageSeen = e.isIntersecting; if (stageSeen) untuck(); }, { threshold: .35 }).observe($("stage"));
@@ -331,7 +331,7 @@ const ACTS = {
   async signout() {
     if (Object.keys(store.pending).length) { await store.flush(); if (Object.keys(store.pending).length) throw new Error("Some ticks haven't synced yet. Connect to the internet before signing out."); }
     await turnOffPush().catch(() => {});
-    await store.call("logout", {}); store.forget(); location.reload();
+    await store.call("logout", {}); store.forget(); await window.caches?.delete("mine"); location.reload();
   },
 };
 async function act(d) {
