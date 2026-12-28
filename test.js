@@ -2,6 +2,7 @@
 const os = require("node:os"), fs = require("node:fs"), path = require("node:path");
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "sbs-"));
 process.env.SETUP_CODE = "setup-1";
+process.env.DOMAIN = "karam.example";
 const { server, tick, db, webpush } = require("./server.js");
 const pushed = [];
 webpush.sendNotification = async (sub, body) => { pushed.push({ to: sub.endpoint.at(-1), ...JSON.parse(body) }); };
@@ -69,6 +70,8 @@ server.listen(0, "127.0.0.1", async () => {
   await call("b", "note", { body: "hi" });
   ok("note arrives as notification", pushed.some((p) => p.to === "a" && p.body === "hi"));
   ok("other sites blocked", (await call("a", "note", { body: "x" }, { Origin: "https://evil.example" })).s === 403);
+  ok("own public address allowed", (await call("a", "note", { body: "x" }, { Origin: "https://karam.example" })).s === 200);
+  ok("broken origin blocked", (await call("a", "note", { body: "x" }, { Origin: "null" })).s === 403);
   for (const p of ["/server.js", "/../server.js", "/data/side-by-side.db", "/.env"]) ok(`not served: ${p}`, (await fetch(base + p)).status === 404);
   await call("a", "logout", {});
   ok("signed out", (await call("a", "state")).s === 401);

@@ -336,7 +336,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST") {
       const origin = req.headers.origin;
-      if (origin && new URL(origin).host !== req.headers.host) throw new Oops(403, "That request came from another site.");
+      // Some proxies replace Host with an internal one, so the public DOMAIN counts too.
+      if (origin && ![req.headers.host, DOMAIN].includes(URL.canParse(origin) ? new URL(origin).host : "")) throw new Oops(403, "That request came from another site.");
       if (!/^application\/json/.test(req.headers["content-type"] || "")) throw new Oops(415, "That request wasn't valid.");
     }
     if (Object.hasOwn(open, route)) return json(200, open[route](req.method === "POST" ? await readBody(req) : {}, req, res));
