@@ -37,8 +37,9 @@ const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "dr
 const moveFor = (h) => MOVES[h?.icon] || "cheer";
 async function loadCharacter() {
   try {
-    const mod = await import("/character.js");
+    const mod = await import("/character.js"); await mod.loadPeople("/people/");
     live = new mod.Stage($("body3d")); C3 = mod;
+    live.onpick = (s) => { if (view !== s) { view = s; cheer = null; render(); } }; // tap a person to see their day
     new IntersectionObserver(([e]) => { stageSeen = e.isIntersecting; if (stageSeen) untuck(); }, { threshold: .35 }).observe($("stage"));
     if (S) render();
   } catch (e) { console.warn("3D character unavailable, using drawings:", e.message); C3 = live = null; $("app").classList.add("no3d"); }
@@ -47,20 +48,21 @@ function untuck() { clearTimeout(tucked); $("stageBox").classList.remove("tucked
 // Act out a habit. If the stage has scrolled away, the character pops up in the corner to do it.
 function perform(move) {
   if (!live) return;
-  live.play(move);
+  live.play(move, S.me);
   if (stageSeen || dialog.open || tab !== "today") return;
   $("stageBox").classList.add("tucked");
   clearTimeout(tucked); tucked = setTimeout(untuck, 3800);
 }
 function renderStage() {
   if (!live) return;
-  const m = mood(view, today), n = stepsIn(view), next = [...C3.GEAR, ...C3.GROWS].sort((x, y) => x.at - y.at).find((g) => n < g.at), mine = view === S.me;
-  const busy = mine && S.timer ? habitsOf(S.me).find((h) => h.id === S.timer.habit) : null;
-  $("stage").className = `stage mood-${m}`;
+  const n = stepsIn(view), total = stepsIn(0) + stepsIn(1), mine = view === S.me, light = (share(0, today) + (S.members[1] ? share(1, today) : share(0, today))) / 2;
+  const next = [...C3.GEAR.map((g) => ({ ...g, left: g.at - n })), ...C3.GROWS.map((g) => ({ ...g, left: g.at - total, both: true }))].filter((g) => g.left > 0).sort((x, y) => x.left - y.left)[0];
+  const busy = S.timer ? habitsOf(S.me).find((h) => h.id === S.timer.habit) : null, words = ["sleepy", "happy", "overjoyed"];
+  $("stage").className = `stage mood-${Math.min(2, Math.floor(light * 2.01))}`;
   live.off = tab !== "today"; // rest while another section is open
-  live.set(avatarOf(view), view, m, n); live.hold(busy ? moveFor(busy) : null);
-  $("body3d").setAttribute("aria-label", `${nameOf(view)}'s character looks ${["sleepy", "happy", "overjoyed"][m]}`);
-  $("gear").textContent = next ? `${next.at - n} more ${next.at - n === 1 ? "step" : "steps"} and ${C3.GROWS.includes(next) ? `${next.name} appears here` : `${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}`}.` : `${mine ? "You've" : `${nameOf(view)} has`} earned every gift on the island.`;
+  live.set([0, 1].map((s) => S.members[s] ? { avatar: avatarOf(s), mood: mood(s, today), steps: stepsIn(s) } : null), light, total); live.hold(busy ? moveFor(busy) : null, S.me);
+  $("body3d").setAttribute("aria-label", [0, 1].filter((s) => S.members[s]).map((s) => `${nameOf(s)} looks ${words[mood(s, today)]}`).join(". "));
+  $("gear").textContent = next ? `${next.left} more ${next.left === 1 ? "step" : "steps"} ${next.both ? `between you and ${next.name} appears here` : `and ${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}`}.` : "Every gift on the hill is yours.";
 }
 function habitRow(h) {
   const mine = view === S.me, n = count(view, day, h.id), full = n >= h.target;
@@ -155,6 +157,7 @@ let toastTimer = 0;
 function toast(list) {
   const t = $("toast"), who = nameOf(mate());
   t.className = `slot-${mate()}`; t.dataset.tab = "msgs";
+  live?.play("talk", mate());
   t.innerHTML = `<span class="mini">${figure(mate(), 1, "head")}</span><span><b>${esc(who)}${list.length > 1 ? `, ${list.length} new messages` : ""}</b>${esc(list[0].body)}</span>`;
   if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); }
   $("live").textContent = `Message from ${who}: ${list[0].body}`;
@@ -214,7 +217,7 @@ function renderReminders() {
     : !canPush ? "<p>This browser can't show notifications. Try Chrome.</p>"
     : '<p>Turn these on so reminders and cheers reach you when the app is closed.</p><button class="btn" data-key="pon" data-act="pushon">Turn on notifications</button>';
   $("reminders").innerHTML = `<h2>Reminders</h2><div class="panel">${state}
-    ${installEvent ? '<div class="install"><p>Put Side by Side on your home screen like any other app.</p><button class="btn" data-key="inst" data-act="install">Install app</button></div>' : ""}
+    ${installEvent ? '<div class="install"><p>Put Jaetha on your home screen like any other app.</p><button class="btn" data-key="inst" data-act="install">Install app</button></div>' : ""}
     <form id="settingsForm"><div class="two"><label>Morning <input type="time" name="morning" data-key="sm" value="${s.morning}"></label><label>Evening, if you're not finished <input type="time" name="evening" data-key="se" value="${s.evening}"></label></div>
     <label class="pick"><input type="checkbox" name="water" data-key="sw" ${s.water ? "checked" : ""}><span>Nudge me when I'm behind on water</span></label>
     <label class="pick"><input type="checkbox" name="partner" data-key="sp" ${s.partner ? "checked" : ""}><span>Tell me when ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} makes progress</span></label></form></div>`;
@@ -249,7 +252,7 @@ function setCount(id, next, d = day) {
   }
   render();
   if (next <= before) return;
-  if (nowFull) { party(d); hop(); live?.play("dance"); } else if (view === S.me) perform(moveFor(h));
+  if (nowFull) { party(d); hop(); live?.play("dance", share(0, today) >= 1 && share(1, today) >= 1 ? null : S.me); } else if (view === S.me) perform(moveFor(h));
   if (!nowFull && !hadStep) { confetti(45); hop(); }
 }
 function hop() { const w = $(`walker${S.me}`); w.classList.remove("hop"); void w.getBoundingClientRect(); w.classList.add("hop"); }
@@ -295,14 +298,14 @@ function addTodo() {
     <p class="error" role="alert"></p><div class="row"><button class="btn">Add to-do</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
 }
 function editLook() {
-  const a = { outfit: 0, ...avatarOf(S.me) };
+  const a = { outfit: 0, ...avatarOf(S.me) }; a.body ??= a.hair > 2 ? 0 : 1;
   const group = (title, k, items) => `<fieldset><legend>${title}</legend><div class="opts">${items.map((label, i) => `<label class="opt"><input type="radio" name="${k}" value="${i}" ${a[k] === i ? "checked" : ""}>${label}</label>`).join("")}</div></fieldset>`;
   const swatch = (c, n) => `<span class="sw" style="background:${c}"></span><span class="sr">${n}</span>`;
   openDialog(`<form id="lookForm"><h2>Make it look like you</h2><div class="faces one" id="lookNow">${figure(S.me, 1, "full", null, a)}</div>
-    ${group("Skin", "skin", SKINS.map((c, i) => swatch(c[0], `Skin tone ${i + 1}`)))}${group("Hair", "hair", HAIR_NAMES)}${group("Hair colour", "color", HAIR_COLORS.map((c, i) => swatch(c, `Hair colour ${i + 1}`)))}${group("Extra", "extra", EXTRA_NAMES)}${C3 ? group("Clothes", "outfit", OUTFIT_NAMES) : `<input type="hidden" name="outfit" value="${a.outfit || 0}">`}
+    ${C3 ? group("Body", "body", ["Woman", "Man"]) : `<input type="hidden" name="body" value="${a.body}">`}${group("Skin", "skin", SKINS.map((c, i) => swatch(c[0], `Skin tone ${i + 1}`)))}${group("Hair", "hair", HAIR_NAMES)}${group("Hair colour", "color", HAIR_COLORS.map((c, i) => swatch(c, `Hair colour ${i + 1}`)))}${group("Extra", "extra", EXTRA_NAMES)}${C3 ? group("Clothes", "outfit", OUTFIT_NAMES) : `<input type="hidden" name="outfit" value="${a.outfit || 0}">`}
     <p class="error" role="alert"></p><div class="row"><button class="btn">Save my character</button><button type="button" class="btn quiet" data-close>Not now</button></div></form>`);
 }
-const lookOf = (form) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit"].map((k) => [k, Number(new FormData(form).get(k))]));
+const lookOf = (form) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit", "body"].map((k) => [k, Number(new FormData(form).get(k))]));
 function exportCsv() {
   const cell = (v) => { let s = String(v); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replaceAll('"', '""')}"`; };
   const cols = new Map();
@@ -311,7 +314,7 @@ function exportCsv() {
   for (const d of [...new Set(S.logs.flatMap((l) => Object.keys(l)))].sort()) for (const s of [0, 1]) if (stepped(s, d)) rows.push([d, nameOf(s), ...[...cols.values()].map((h) => count(s, d, h.id) * (h.per || 1)), isFull(s, d) ? "Yes" : "No"]);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
-  a.download = `side-by-side-${today}.csv`; a.click();
+  a.download = `jaetha-${today}.csv`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
@@ -419,7 +422,7 @@ async function askRegister() {
   if (people >= 2) return askSignIn(2);
   const code = people === 1 ? '<label>Invite code from your partner <input type="text" name="code" required autocomplete="off" autocapitalize="none"></label>'
     : needsSetup ? '<label>Setup code from your server <input type="text" name="code" required autocomplete="off" autocapitalize="none"></label>' : "";
-  gate(`<h1>Side by Side</h1><p>One path for two people. Each of you gets your own account, and only you can tick your own things.</p>
+  gate(`<h1>Jaetha</h1><p>One path for two people. Each of you gets your own account, and only you can tick your own things.</p>
     <form><div class="fields"><label>Your name <input type="text" name="name" required maxlength="30" autocomplete="given-name"></label>${USER}
     <label>Password (8 characters or more) <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>${code}</div>
     <p class="error" role="alert"></p><div class="row"><button class="btn">Create account</button>${people ? '<button type="button" class="btn quiet" id="swap">I have an account</button>' : ""}</div></form>`, async (f) => {

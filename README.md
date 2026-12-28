@@ -1,6 +1,6 @@
 # Karam
 
-Side by Side: a daily resolution tracker for two people, with 3D characters, reminders and a shared path.
+Jaetha: a daily resolution tracker for two people, with 3D characters, reminders and a shared path.
 
 Run on this computer: `npm install`, then `npm start`, then open http://localhost:5317
 
@@ -18,7 +18,7 @@ The database is one SQLite file in the `data` volume.
 - Back up: `docker compose exec app node -e "new (require('node:sqlite').DatabaseSync)('/data/side-by-side.db').exec(\"vacuum into '/data/backup.db'\")"` then `docker compose cp app:/data/backup.db .` (delete the old backup first)
 - Forgotten password: `docker compose exec app node server.js reset-password <username>`
 
-The 3D character is modelled in `src/character.js`. After changing it, run `npm run build`.
+The 3D people live in `src/people.js`, the hilltop and sky in `src/land.js`, and their movements in `src/character.js`. After changing them, run `npm run build`. Bodies, skins and clothes are based on MakeHuman's public domain (CC0) assets; see `tools/people`.
 
 ## On an Instabox machine
 

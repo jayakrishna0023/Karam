@@ -1,5 +1,5 @@
 {
-  "id": "/", "name": "Side by Side", "short_name": "Side by Side", "description": "Your resolutions, together.",
+  "id": "/", "name": "Jaetha", "short_name": "Jaetha", "description": "Your resolutions, together.",
   "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
   "background_color": "#eaf1f9", "theme_color": "#3d3a78",
   "icons": [

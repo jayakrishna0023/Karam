@@ -1,4 +1,4 @@
-// Side by Side server: logins, SQLite database, live updates and phone notifications.
+// Jaetha server: logins, SQLite database, live updates and phone notifications.
 // Private by design: it holds exactly two people.
 const http = require("node:http");
 const fs = require("node:fs");
@@ -98,7 +98,7 @@ const cleanHabits = (list) => {
     return out;
   });
 };
-const cleanAvatar = (a) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit"].map((k) => [k, int(a?.[k] ?? 0, 0, 9)]));
+const cleanAvatar = (a) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit"].concat(a?.body === 0 || a?.body === 1 ? "body" : []).map((k) => [k, int(a?.[k] ?? 0, 0, 9)]));
 const clock = (v) => { if (v !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Oops(400, "Please choose a valid time."); return v; };
 const cleanSettings = (s) => ({ morning: clock(s?.morning ?? ""), evening: clock(s?.evening ?? ""), water: !!s?.water, partner: !!s?.partner });
 const DEFAULT_SETTINGS = { morning: "08:00", evening: "20:30", water: true, partner: true };
@@ -302,16 +302,17 @@ const mine = {
 };
 
 /* ---------- web server ---------- */
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".bin": "application/octet-stream", ".webmanifest": "application/manifest+json" };
 const PUBLIC = path.join(__dirname, "public");
 const files = new Map(fs.readdirSync(PUBLIC).filter((f) => TYPES[path.extname(f)]).map((f) => [`/${f}`, path.join(PUBLIC, f)]));
+for (const f of fs.readdirSync(path.join(PUBLIC, "people"))) if (TYPES[path.extname(f)]) files.set(`/people/${f}`, path.join(PUBLIC, "people", f));
 files.set("/", path.join(PUBLIC, "index.html"));
 
 const cache = new Map(); // compressed copies, refreshed when a file changes
 function page(file) {
   const stamp = fs.statSync(file).mtimeMs, hit = cache.get(file);
   if (hit?.stamp === stamp) return hit;
-  const raw = fs.readFileSync(file), made = { stamp, raw, tag: `"${sha(raw).slice(0, 20)}"`, gz: file.endsWith(".png") ? null : zlib.gzipSync(raw) };
+  const raw = fs.readFileSync(file), made = { stamp, raw, tag: `"${sha(raw).slice(0, 20)}"`, gz: /\.(png|webp)$/.test(file) ? null : zlib.gzipSync(raw) };
   cache.set(file, made);
   return made;
 }
@@ -380,7 +381,7 @@ if (process.argv[2] === "reset-password") {
   if (n) run("delete from sessions where slot = (select slot from users where username = ?)", process.argv[3].toLowerCase());
   console.log(n ? `New password for ${process.argv[3]}: ${pw}` : "No one has that username.");
 } else if (require.main === module) {
-  server.listen(PORT, HOST, () => console.log(`Side by Side is running at http://${HOST}:${PORT}`));
+  server.listen(PORT, HOST, () => console.log(`Jaetha is running at http://${HOST}:${PORT}`));
   setInterval(() => { try { tick(); } catch (e) { console.error(e); } }, 15000);
   setInterval(() => { for (const s of streams) s.res.write(": still here\n\n"); }, 25000);
 }
