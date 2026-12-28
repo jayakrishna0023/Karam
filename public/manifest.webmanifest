@@ -1,0 +1,10 @@
+{
+  "id": "/", "name": "Side by Side", "short_name": "Side by Side", "description": "Your resolutions, together.",
+  "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
+  "background_color": "#eaf1f9", "theme_color": "#3d3a78",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

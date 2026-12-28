@@ -1,0 +1,396 @@
+const store = new Store();
+let view = 0;      // whose day is on screen
+let cheer = null;
+const mate = () => 1 - S.me;
+const dialog = $("dialog");
+
+/* ---------- sections ---------- */
+function renderPeople() {
+  $("people").innerHTML = [0, 1].map((s) => {
+    const p = Math.round(share(s, today) * 100), here = !!S.members[s];
+    return `<button class="person slot-${s}" data-key="who${s}" data-who="${s}" aria-pressed="${view === s}" ${here ? "" : "disabled"}>
+      <span class="face"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="${p} 100" ${p ? "" : 'opacity="0"'}/></svg>${figure(s, mood(s, today), "head")}</span>
+      <span class="who"><b>${s === S.me ? "You" : esc(here ? nameOf(s) : "Not here yet")}</b><small>${here ? `${p}% today` : "Waiting for your invite"}</small></span></button>`;
+  }).join("");
+}
+/* ---------- the 3D character ---------- */
+let live = null, tucked = 0, stageSeen = true;
+const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "drink", walk: "walk", home: "walk", moon: "sleep", phone: "sleep", calm: "calm", star: "stretch", heart: "heart", chat: "wave", call: "wave" };
+const moveFor = (h) => MOVES[h?.icon] || "cheer";
+async function loadCharacter() {
+  try {
+    const mod = await import("/character.js");
+    $("stage").hidden = false;
+    live = new mod.Stage($("body3d")); C3 = mod;
+    new IntersectionObserver(([e]) => { stageSeen = e.isIntersecting; if (stageSeen) untuck(); }, { threshold: .35 }).observe($("stage"));
+    if (S) render();
+  } catch (e) { console.warn("3D character unavailable, using drawings:", e.message); C3 = live = null; $("stage").hidden = true; }
+}
+function untuck() { clearTimeout(tucked); $("stageBox").classList.remove("tucked"); }
+// Act out a habit. If the stage has scrolled away, the character pops up in the corner to do it.
+function perform(move) {
+  if (!live) return;
+  live.play(move);
+  if (stageSeen || dialog.open) return;
+  $("stageBox").classList.add("tucked");
+  clearTimeout(tucked); tucked = setTimeout(untuck, 3800);
+}
+function renderStage() {
+  if (!live) return;
+  const m = mood(view, today), n = stepsIn(view), next = C3.GEAR.find((g) => n < g.at), mine = view === S.me;
+  const busy = mine && S.timer ? habitsOf(S.me).find((h) => h.id === S.timer.habit) : null;
+  $("stage").className = `stage mood-${m}`;
+  live.set(avatarOf(view), view, m, n); live.hold(busy ? moveFor(busy) : null);
+  $("body3d").setAttribute("aria-label", `${nameOf(view)}'s character looks ${["sleepy", "happy", "overjoyed"][m]}`);
+  $("gear").textContent = next ? `${next.at - n} more ${next.at - n === 1 ? "step" : "steps"} and ${mine ? "you earn" : `${nameOf(view)} earns`} ${next.name}.` : `${mine ? "You've" : `${nameOf(view)} has`} earned everything there is to wear.`;
+}
+function habitRow(h) {
+  const mine = view === S.me, n = count(view, day, h.id), full = n >= h.target;
+  const timer = mine && day === today && S.timer?.habit === h.id ? S.timer : null;
+  const taps = Array.from({ length: h.target }, (_, i) => {
+    const on = i < n, bottle = h.icon === "drop";
+    const step = h.unit ? `${(i + 1) * (h.per || 1)} ${h.unit}` : i + 1;
+    const face = bottle ? BOTTLE.replaceAll("CLIP", `clip-${h.id}-${i}`) : h.per > 1 ? esc(step) : icon("tick", "tick");
+    const cls = `tap ${bottle ? "bottle" : ""} ${on ? "on" : ""}`;
+    return mine ? `<button class="${cls}" data-key="${esc(h.id)}-${i}" data-habit="${esc(h.id)}" data-i="${i}" aria-pressed="${on}" aria-label="${esc(h.target === 1 ? h.name : `${h.name}: ${step}`)}">${face}</button>` : `<span class="${cls}" aria-hidden="true">${face}</span>`;
+  }).join("");
+  const clock = !mine || h.unit !== "min" || day !== today || full ? "" : timer
+    ? `<div class="timer"><span>Timer: <b data-ends="${timer.ends}">${left(timer.ends)}</b></span><button class="btn quiet" data-key="stop" data-act="stop">Stop</button></div>`
+    : `<div class="timer"><button class="btn quiet" data-key="t-${esc(h.id)}" data-timer="${esc(h.id)}">Start ${h.per} min timer</button></div>`;
+  return `<li class="habit ${full ? "done" : ""}"><span class="ico">${icon(h.icon)}</span>
+    <div><h3>${esc(h.name)}</h3><p>${n || !mine ? amount(h, n) : esc(h.low || "Any progress counts.")}</p></div>
+    <div class="taps ${h.target > 1 ? "wide" : ""}">${taps}</div>${clock}</li>`;
+}
+function renderToday() {
+  const mine = view === S.me, who = nameOf(view);
+  const date = day === today ? "today" : toDate(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  const title = mine ? (day === today ? "Your day" : date) : day === today ? `${who}'s day` : `${who}, ${date}`;
+  const text = !mine ? (isFull(view, day) ? `${who} finished everything. Tell them how good that is.` : stepped(view, day) ? `${who} has taken a step. A little cheer goes a long way.` : `${who} hasn't started yet. A kind nudge might help.`)
+    : cheer?.text || (isFull(S.me, day) ? "All done for this day. Rest well." : stepped(S.me, day) ? "This day already counts. More if you feel like it." : "Do any one thing and the day counts. Start with the easiest.");
+  $("today").className = `slot-${view}`;
+  $("today").innerHTML = `
+    <div class="head"><h2>${esc(title)}</h2><div class="row">${day === today ? "" : '<button class="btn quiet" data-key="back" data-act="today">Back to today</button>'}${mine ? '<button class="btn quiet" data-key="edit" data-act="habits">Edit my habits</button>' : ""}</div></div>
+    <p class="cheer ${mine && cheer?.fresh ? "new" : ""}">${esc(text)}</p>
+    ${mine ? "" : `<div class="row quick">${QUICK.map((q, i) => `<button class="btn chip" data-key="q${i}" data-quick="${i}">${esc(q)}</button>`).join("")}</div><p class="lock">${icon("lock")} Only ${esc(who)} can tick these.</p>`}
+    <ul class="habits ${mine ? "" : "locked"}">${habitsOf(view).map(habitRow).join("")}</ul>`;
+  if (cheer) cheer.fresh = false;
+}
+function whenText(iso) {
+  const d = new Date(iso), k = key(d), t = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${k === today ? "Today" : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, ${t}`;
+}
+function renderTodos() {
+  const finished = (t) => t.who === 2 ? t.done.every(Boolean) : t.done[t.who];
+  const row = (t) => {
+    const mine = t.who === 2 || t.who === S.me, on = t.done[mine ? S.me : t.who];
+    const who = t.who === 2 ? `Both of you${t.done[mate()] ? `, ${nameOf(mate())} is done` : ""}` : t.who === S.me ? "You" : nameOf(t.who);
+    const late = t.due && !finished(t) && new Date(t.due) < new Date();
+    return `<li class="todo ${finished(t) ? "over" : ""}">${mine
+      ? `<button class="tap box ${on ? "on" : ""} slot-${S.me}" data-key="td${t.id}" data-todo="${t.id}" aria-pressed="${on}" aria-label="${esc(t.title)}">${icon("tick", "tick")}</button>`
+      : `<span class="tap box ${on ? "on" : ""} slot-${t.who}" title="Only ${esc(nameOf(t.who))} can tick this">${icon(on ? "tick" : "lock")}</span>`}
+      <div><h3>${esc(t.title)}</h3><p>${esc(who)}${t.due ? `. ${late ? "Was due" : "Reminder"} ${esc(whenText(t.due).replace("Today", "today"))}` : ""}</p></div>
+      ${t.author === S.me || t.who === S.me ? `<button class="btn quiet" data-key="rm${t.id}" data-remove="${t.id}" aria-label="Remove ${esc(t.title)}">Remove</button>` : ""}</li>`;
+  };
+  const openOnes = S.todos.filter((t) => !finished(t)), old = S.todos.filter(finished), wasOpen = $("todos").querySelector("details")?.open;
+  $("todos").innerHTML = `<div class="head"><h2>To do</h2><button class="btn" data-key="addtodo" data-act="todo">Add to-do</button></div>
+    ${openOnes.length ? `<ul class="habits">${openOnes.map(row).join("")}</ul>` : '<p class="muted">Nothing waiting. Add a one-off thing here and pick a time to be reminded.</p>'}
+    ${old.length ? `<details ${wasOpen ? "open" : ""}><summary data-key="oldtodo">Finished (${old.length})</summary><ul class="habits">${old.map(row).join("")}</ul></details>` : ""}`;
+}
+function renderNotes() {
+  const draft = $("noteText")?.value || "", you = S.members[mate()] ? nameOf(mate()) : "your partner";
+  $("notes").innerHTML = `<h2>Notes to each other</h2>
+    <form class="line" id="noteForm"><label class="sr" for="noteText">Note for ${esc(you)}</label><input type="text" id="noteText" data-key="noteText" maxlength="280" autocomplete="off" placeholder="Something nice for ${esc(you)}"><button class="btn" data-key="send">Send note</button></form>
+    ${S.notes.slice(0, 6).map((n) => `<div class="note slot-${n.from}"><span class="mini">${figure(n.from, 1, "head")}</span><div>${esc(n.body)}<small>${esc(n.from === S.me ? "You" : nameOf(n.from))}, ${esc(whenText(n.at))}</small></div></div>`).join("") || '<p class="muted">No notes yet. Send the first one.</p>'}`;
+  $("noteText").value = draft;
+}
+
+/* ---------- notifications and install ---------- */
+const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIOS = /iphone|ipad/i.test(navigator.userAgent);
+const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installEvent = null, pushOn = false;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; if (S) renderReminders(); });
+addEventListener("appinstalled", () => { installEvent = null; if (S) renderReminders(); });
+async function checkPush() {
+  if (!canPush || !window.isSecureContext) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration(), sub = await reg?.pushManager.getSubscription();
+    pushOn = !!sub && Notification.permission === "granted";
+    if (pushOn) await store.call("push", { sub }); // make sure this device belongs to whoever is signed in
+  } catch { /* try again next time */ }
+  if (S) renderReminders();
+}
+async function turnOnPush() {
+  if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.");
+  const reg = await navigator.serviceWorker.ready;
+  const raw = atob(S.pushKey.replace(/-/g, "+").replace(/_/g, "/"));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+  await store.call("push", { sub });
+  pushOn = true; renderReminders();
+}
+async function turnOffPush() {
+  const reg = await navigator.serviceWorker.getRegistration(), sub = await reg?.pushManager.getSubscription();
+  if (sub) { await store.call("push/off", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+  pushOn = false;
+}
+function renderReminders() {
+  if ($("reminders").contains(document.activeElement) && document.activeElement.type === "time") return; // don't disturb typing
+  const s = S.settings;
+  const state = pushOn ? '<p>Notifications are on for this device.</p><div class="row"><button class="btn" data-key="ptest" data-act="pushtest">Send me a test</button><button class="btn quiet" data-key="poff" data-act="pushoff">Turn off here</button></div>'
+    : !window.isSecureContext ? '<p>Notifications need the secure (https) address. They will work once the app is on your server.</p>'
+    : isIOS && !installed ? '<p>On iPhone, tap Share, then Add to Home Screen. Open the app from there to turn on notifications.</p>'
+    : !canPush ? "<p>This browser can't show notifications. Try Chrome.</p>"
+    : '<p>Turn these on so reminders and cheers reach you when the app is closed.</p><button class="btn" data-key="pon" data-act="pushon">Turn on notifications</button>';
+  $("reminders").innerHTML = `<h2>Reminders</h2><div class="panel">${state}
+    ${installEvent ? '<div class="install"><p>Put Side by Side on your home screen like any other app.</p><button class="btn" data-key="inst" data-act="install">Install app</button></div>' : ""}
+    <form id="settingsForm"><div class="two"><label>Morning <input type="time" name="morning" data-key="sm" value="${s.morning}"></label><label>Evening, if you're not finished <input type="time" name="evening" data-key="se" value="${s.evening}"></label></div>
+    <label class="pick"><input type="checkbox" name="water" data-key="sw" ${s.water ? "checked" : ""}><span>Nudge me when I'm behind on water</span></label>
+    <label class="pick"><input type="checkbox" name="partner" data-key="sp" ${s.partner ? "checked" : ""}><span>Tell me when ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} makes progress</span></label></form></div>`;
+}
+function renderFooter() {
+  $("invite").innerHTML = S.members[mate()] ? "" : `<div class="panel"><h2>Bring your partner</h2><p>They open this same address, choose Create account and enter this code:</p><p class="code">${esc(S.code)}</p><button class="btn" data-key="copy" data-act="copy">Copy code</button></div>`;
+  $("footer").innerHTML = '<button class="btn quiet" data-key="look" data-act="look">Change my character</button><button class="btn quiet" data-key="csv" data-act="csv">Export for Excel</button><button class="btn quiet" data-key="out" data-act="signout">Sign out</button>';
+}
+function render() {
+  if (!S.members[view]) view = S.me;
+  const el = document.activeElement, focus = el?.dataset?.key, caret = el?.type === "text" ? el.selectionStart : null;
+  renderScene(); renderPeople(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderNotes(); renderReminders(); renderFooter();
+  if (focus && document.activeElement !== el) {
+    const again = document.querySelector(`#app [data-key="${CSS.escape(focus)}"]`);
+    again?.focus({ preventScroll: true });
+    if (caret != null) again?.setSelectionRange(caret, caret);
+  }
+}
+
+/* ---------- ticking ---------- */
+function say(kind) { cheer = { text: fill(pickOne(CHEERS[kind])), fresh: true }; $("live").textContent = cheer.text; }
+function setCount(id, next, d = day) {
+  const before = count(S.me, d, id), hadStep = stepped(S.me, d), wasFull = isFull(S.me, d);
+  const h = habitsOf(S.me).find((x) => x.id === id);
+  if (!h) return;
+  store.saveLog(d, { ...(logOf(S.me, d)?.p || {}), [id]: next });
+  cheer = null;
+  const nowFull = isFull(S.me, d) && !wasFull;
+  if (next > before) {
+    if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12);
+    if (nowFull) say(isFull(mate(), d) ? "both" : "full"); else if (!hadStep) say("first"); else if (next >= h.target) say("more");
+  }
+  render();
+  if (next <= before) return;
+  if (nowFull) { party(d); hop(); live?.play("dance"); } else if (view === S.me) perform(moveFor(h));
+  if (!nowFull && !hadStep) { confetti(45); hop(); }
+}
+function hop() { const w = $(`walker${S.me}`); w.classList.remove("hop"); void w.getBoundingClientRect(); w.classList.add("hop"); }
+const left = (ends) => { const s = Math.max(0, Math.ceil((ends - Date.now()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function checkTimer() {
+  if (!S?.timer) return;
+  if (S.timer.ends > Date.now()) { const el = document.querySelector("[data-ends]"); if (el) el.textContent = left(S.timer.ends); return; }
+  const t = S.timer; S.timer = null;
+  store.call("timer", { clear: true }).catch(() => {});
+  if (count(S.me, t.day, t.habit) < t.count) setCount(t.habit, t.count, t.day); else render();
+}
+
+/* ---------- dialogs ---------- */
+function openDialog(html, cls = "") { dialog.className = cls; dialog.innerHTML = html; if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0; }
+function party(d) {
+  const [words, by] = pickOne(QUOTES), both = isFull(mate(), d);
+  openDialog(`<div class="faces">${both ? figure(0, 2, "full", "cheer") + figure(1, 2, "full", "cheer") : figure(S.me, 2, "full", "cheer")}</div><h2>${both ? "You both did it!" : "Full day, done!"}</h2><p>${esc(cheer.text)}</p><blockquote>${esc(words)}${by ? `<cite>${esc(by)}</cite>` : ""}</blockquote><button class="btn" data-close autofocus>${both ? "Onwards, together" : "Lovely"}</button>`, "party");
+  confetti(both ? 200 : 120);
+}
+async function openSurprise(step) {
+  const s = SURPRISES.find((x) => x.at === step);
+  await store.call("open", { step });
+  if (!S.opened.includes(step)) S.opened.push(step);
+  render();
+  openDialog(`<h2>${esc(s.title)}</h2><p>${esc(s.text)}</p><br><button class="btn" data-close autofocus>We're in</button>`, "party");
+  confetti(120);
+}
+function editHabits() {
+  const all = [...S.members[S.me].habits, ...HABITS.filter((h) => !S.members[S.me].habits.some((x) => x.id === h.id)).map((h) => ({ ...h, on: false }))];
+  const groups = [...new Set(all.map((h) => h.group))];
+  openDialog(`<form id="habitForm"><h2>Your habits</h2><p class="muted">This is your own list. Start with a few and add more once they feel easy.</p>
+    ${groups.map((g) => `<fieldset><legend>${esc(g)}</legend>${all.filter((h) => h.group === g).map((h) => `<label class="pick"><input type="checkbox" name="on" value="${esc(h.id)}" ${h.on ? "checked" : ""}><span>${esc(h.name)}</span></label>`).join("")}</fieldset>`).join("")}
+    <div class="fields"><label>Add your own <input type="text" name="name" maxlength="60" autocomplete="off"></label>
+    <label>Times a day <select name="target">${[1, 2, 3, 4, 5, 6].map((n) => `<option>${n}</option>`).join("")}</select></label></div>
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Save habits</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
+  dialog.querySelector("form").all = all;
+}
+function addTodo() {
+  const names = [S.me, ...(S.members[mate()] ? [mate(), 2] : [])];
+  openDialog(`<form id="todoForm"><h2>Add a to-do</h2><div class="fields"><label>What needs doing? <input type="text" name="title" maxlength="120" required autocomplete="off"></label>
+    <label>Who is it for? <select name="who">${names.map((s) => `<option value="${s}">${esc(s === 2 ? "Both of us" : s === S.me ? "Me" : nameOf(s))}</option>`).join("")}</select></label>
+    <label>Remind at (optional) <input type="datetime-local" name="due"></label></div>
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Add to-do</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
+}
+function editLook() {
+  const a = { outfit: 0, ...avatarOf(S.me) };
+  const group = (title, k, items) => `<fieldset><legend>${title}</legend><div class="opts">${items.map((label, i) => `<label class="opt"><input type="radio" name="${k}" value="${i}" ${a[k] === i ? "checked" : ""}>${label}</label>`).join("")}</div></fieldset>`;
+  const swatch = (c, n) => `<span class="sw" style="background:${c}"></span><span class="sr">${n}</span>`;
+  openDialog(`<form id="lookForm"><h2>Make it look like you</h2><div class="faces one" id="lookNow">${figure(S.me, 1, "full", null, a)}</div>
+    ${group("Skin", "skin", SKINS.map((c, i) => swatch(c[0], `Skin tone ${i + 1}`)))}${group("Hair", "hair", HAIR_NAMES)}${group("Hair colour", "color", HAIR_COLORS.map((c, i) => swatch(c, `Hair colour ${i + 1}`)))}${group("Extra", "extra", EXTRA_NAMES)}${C3 ? group("Clothes", "outfit", OUTFIT_NAMES) : `<input type="hidden" name="outfit" value="${a.outfit || 0}">`}
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Save my character</button><button type="button" class="btn quiet" data-close>Not now</button></div></form>`);
+}
+const lookOf = (form) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit"].map((k) => [k, Number(new FormData(form).get(k))]));
+function exportCsv() {
+  const cell = (v) => { let s = String(v); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replaceAll('"', '""')}"`; };
+  const cols = new Map();
+  for (const m of S.members) for (const h of m?.habits || []) if (!cols.has(h.id)) cols.set(h.id, h);
+  const rows = [["Date", "Name", ...[...cols.values()].map((h) => h.unit ? `${h.name} (${h.unit})` : h.name), "Full day"]];
+  for (const d of [...new Set(S.logs.flatMap((l) => Object.keys(l)))].sort()) for (const s of [0, 1]) if (stepped(s, d)) rows.push([d, nameOf(s), ...[...cols.values()].map((h) => count(s, d, h.id) * (h.per || 1)), isFull(s, d) ? "Yes" : "No"]);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
+  a.download = `side-by-side-${today}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- events ---------- */
+const ACTS = {
+  today() { day = today; month = today.slice(0, 7); cheer = null; render(); },
+  habits: editHabits, todo: addTodo, look: editLook, csv: exportCsv,
+  async stop() { await store.call("timer", { clear: true }); S.timer = null; render(); },
+  pushon: turnOnPush,
+  async pushoff() { await turnOffPush(); renderReminders(); },
+  async pushtest() { const r = await store.call("push/test", {}); if (!r.sent) throw new Error("The test didn't go through. Turn notifications off and on again."); },
+  async install() { const e = installEvent; installEvent = null; await e?.prompt(); renderReminders(); },
+  async copy() { await navigator.clipboard.writeText(S.code); $("live").textContent = "Code copied."; document.querySelector('[data-act="copy"]').textContent = "Copied"; },
+  async signout() {
+    if (Object.keys(store.pending).length) { await store.flush(); if (Object.keys(store.pending).length) throw new Error("Some ticks haven't synced yet. Connect to the internet before signing out."); }
+    await turnOffPush().catch(() => {});
+    await store.call("logout", {}); store.forget(); location.reload();
+  },
+};
+async function act(d) {
+  if (d.habit) return setCount(d.habit, Number(d.i) + 1 === count(S.me, day, d.habit) ? Number(d.i) : Number(d.i) + 1); // tapping the last filled one undoes it
+  if (d.who) { view = Number(d.who); cheer = null; return render(); }
+  if (d.day) { day = d.day; cheer = null; render(); return $("today").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" }); }
+  if (d.month) { const [y, m] = month.split("-").map(Number); month = key(new Date(y, m - 1 + Number(d.month), 1)).slice(0, 7); return render(); }
+  if (d.open) return openSurprise(Number(d.open));
+  if (d.close !== undefined) return dialog.close();
+  if (d.timer) { await store.call("timer", { habit: d.timer, count: count(S.me, today, d.timer) + 1 }); return refresh(); }
+  if (d.todo) { const t = S.todos.find((x) => x.id === Number(d.todo)); await store.call("todo/tick", { id: t.id, done: !t.done[S.me] }); if (!t.done[S.me]) confetti(30); return refresh(); }
+  if (d.remove) { await store.call("todo/remove", { id: Number(d.remove) }); return refresh(); }
+  if (d.quick) { await store.call("note", { body: QUICK[Number(d.quick)] }); $("live").textContent = "Sent."; confetti(25); live?.play("heart"); return refresh(); }
+  if (d.act) return ACTS[d.act]();
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b || !S) return;
+  try { await act(b.dataset); } catch (x) { showError(x.message); }
+});
+const FORMS = {
+  async habitForm(form) {
+    const data = new FormData(form), on = data.getAll("on"), name = data.get("name").trim();
+    const habits = form.all.map((h) => ({ ...h, on: on.includes(h.id) }));
+    if (name) habits.push({ id: `own-${Date.now().toString(36)}`, group: "Your own", name, icon: "star", target: Number(data.get("target")), on: true, low: "Any progress counts." });
+    if (!habits.some((h) => h.on)) throw new Error("Keep at least one habit.");
+    await store.call("me", { habits });
+  },
+  async todoForm(form) {
+    const data = new FormData(form), due = data.get("due");
+    await store.call("todo", { title: data.get("title"), who: Number(data.get("who")), due: due ? new Date(due).toISOString() : null });
+  },
+  async lookForm(form) { await store.call("me", { avatar: lookOf(form) }); },
+};
+document.addEventListener("submit", async (e) => {
+  const form = e.target;
+  if (form.id === "settingsForm") return e.preventDefault();
+  if (form.id === "noteForm") {
+    e.preventDefault();
+    const body = $("noteText").value.trim();
+    if (!body) return $("noteText").focus();
+    form.querySelector("button").disabled = true;
+    try { await store.call("note", { body }); $("noteText").value = ""; showError(null); $("live").textContent = "Note sent."; await refresh(); }
+    catch { showError("Your note wasn't sent. It's still in the box, so try again in a moment."); }
+    finally { $("noteForm").querySelector("button").disabled = false; }
+  }
+  if (!FORMS[form.id]) return;
+  e.preventDefault();
+  const btn = form.querySelector(".btn"); btn.disabled = true;
+  try { await FORMS[form.id](form); dialog.close(); cheer = null; await refresh(); }
+  catch (x) { form.querySelector(".error").textContent = x.message; btn.disabled = false; }
+});
+document.addEventListener("change", async (e) => {
+  if (e.target.form?.id === "lookForm") $("lookNow").innerHTML = figure(S.me, 1, "full", null, lookOf(e.target.form));
+  if (e.target.form?.id === "settingsForm") {
+    const d = new FormData(e.target.form), settings = { morning: d.get("morning"), evening: d.get("evening"), water: d.has("water"), partner: d.has("partner") };
+    try { await store.call("me", { settings }); S.settings = settings; showError(null); } catch (x) { showError(x.message); }
+  }
+});
+function showError(message, retry) {
+  const box = $("alert");
+  box.textContent = message || "";
+  if (message && retry) { const b = document.createElement("button"); b.className = "btn"; b.textContent = "Try again"; b.onclick = retry; box.append(b); }
+}
+
+/* ---------- sign in ---------- */
+function gate(html, onSubmit) {
+  $("app").hidden = true; $("gate").hidden = false;
+  $("gate").innerHTML = `<div class="gate-card"><div class="faces">${portrait({ skin: 2, hair: 3, color: 0, extra: 4 }, 0, 1)}${portrait({ skin: 2, hair: 1, color: 0, extra: 0 }, 1, 1)}</div>${html}</div>`;
+  const form = $("gate").querySelector("form"), err = form.querySelector(".error");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector(".btn"); err.textContent = ""; btn.disabled = true;
+    try { await onSubmit(new FormData(form)); } catch (x) { err.textContent = x.message; } finally { btn.disabled = false; }
+  };
+}
+const USER = '<label>Username <input type="text" name="username" required maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false"></label>';
+function askSignIn(people) {
+  gate(`<h1>Welcome back</h1><p>Sign in to pick up where you left off.</p><form><div class="fields">${USER}<label>Password <input type="password" name="password" required autocomplete="current-password"></label></div>
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Sign in</button>${people < 2 ? '<button type="button" class="btn quiet" id="swap">Create account</button>' : ""}</div></form>`, async (f) => {
+    await store.call("login", Object.fromEntries(f)); await boot();
+  });
+  const swap = $("swap"); if (swap) swap.onclick = askRegister;
+}
+async function askRegister() {
+  const { people, needsSetup } = await store.call("hello");
+  if (people >= 2) return askSignIn(2);
+  const code = people === 1 ? '<label>Invite code from your partner <input type="text" name="code" required autocomplete="off" autocapitalize="none"></label>'
+    : needsSetup ? '<label>Setup code from your server <input type="text" name="code" required autocomplete="off" autocapitalize="none"></label>' : "";
+  gate(`<h1>Side by Side</h1><p>One path for two people. Each of you gets your own account, and only you can tick your own things.</p>
+    <form><div class="fields"><label>Your name <input type="text" name="name" required maxlength="30" autocomplete="given-name"></label>${USER}
+    <label>Password (8 characters or more) <input type="password" name="password" required minlength="8" autocomplete="new-password"></label>${code}</div>
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Create account</button>${people ? '<button type="button" class="btn quiet" id="swap">I have an account</button>' : ""}</div></form>`, async (f) => {
+    await store.call("register", { ...Object.fromEntries(f), habits: HABITS, avatar: { skin: 2, hair: people ? 0 : 1, color: 0, extra: 0, outfit: 0 }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    await boot();
+    if (S) { await importOld(); editLook(); }
+  });
+  const swap = $("swap"); if (swap) swap.onclick = () => askSignIn(people);
+}
+// Bring over days logged in the first version, but only the ones under this person's own name.
+async function importOld() {
+  const old = store.read("side-by-side-v1");
+  const slot = old?.members?.findIndex((m) => m.name.trim().toLowerCase() === nameOf(S.me).trim().toLowerCase());
+  if (!(slot >= 0)) return;
+  for (const [d, log] of Object.entries(old.logs[slot])) {
+    const p = Object.fromEntries(habitsOf(S.me).map((h) => [h.id, Math.min(h.target, log.p[h.id] || 0)]).filter(([, n]) => n > 0));
+    if (Object.keys(p).length) await store.saveLog(d, p);
+  }
+  render();
+}
+
+async function refresh() {
+  const now = key(new Date());
+  if (now !== today) { if (day === today) day = now; if (month === today.slice(0, 7)) month = now.slice(0, 7); today = now; cheer = null; }
+  if (!S) return;
+  try { S = await store.load(); } catch { return; }
+  if (S) render(); else location.reload();
+}
+let watching = false;
+async function boot() {
+  S = await store.load();
+  if (!S) { const { people } = await store.call("hello"); return people ? askSignIn(people) : askRegister(); }
+  view = S.me;
+  $("gate").hidden = true; $("gate").innerHTML = ""; $("app").hidden = false;
+  if (!trail) { buildScene(); scrollTo(0, 0); }
+  render(); checkTimer(); store.flush(); checkPush();
+  store.call("me", { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {});
+  if (!watching) { watching = true; store.watch(refresh); setInterval(checkTimer, 1000); }
+  if (!C3) await loadCharacter();
+}
+store.onError = showError;
+store.onSignedOut = () => location.reload();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+setInterval(() => { if (key(new Date()) !== today) refresh(); }, 30000);
+addEventListener("online", () => { if (S) { store.flush(); refresh(); } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+boot().catch((e) => gate(`<h1>Can't connect</h1><p>${esc(e.message)}</p><form><p class="error" role="alert"></p><button class="btn">Try again</button></form>`, boot));

@@ -1,0 +1,21 @@
+{
+  "name": "side-by-side",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A daily resolution tracker for two people.",
+  "scripts": {
+    "start": "node server.js",
+    "build": "esbuild src/character.js --bundle --minify --format=esm --legal-comments=eof --outfile=public/character.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Side by Side</title>
+<meta name="description" content="A daily resolution tracker for two people.">
+<meta name="theme-color" content="#3d3a78">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700&family=Nunito+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" hidden>
+  <header class="scene">
+    <svg id="scene" viewBox="0 0 400 400" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Two walkers on a shared path"></svg>
+    <div class="scene-text">
+      <p id="dayline"></p>
+      <h1 id="headline"></h1>
+      <div id="steps" class="steps"></div>
+    </div>
+  </header>
+  <main>
+    <div id="alert" role="alert"></div>
+    <section id="invite" aria-label="Invite"></section>
+    <section id="people" class="people" aria-label="Whose day to show"></section>
+    <section id="stage" class="stage" hidden aria-label="Your character">
+      <div id="stageBox"><canvas id="body3d" role="img" aria-label="Character"></canvas></div>
+      <p id="gear"></p>
+    </section>
+    <section id="today" aria-label="Habits"></section>
+    <section id="todos" aria-label="To do"></section>
+    <section id="surprise" aria-label="Surprise envelopes"></section>
+    <section id="month" aria-label="Month"></section>
+    <section id="notes" aria-label="Notes"></section>
+    <section id="reminders" aria-label="Reminders"></section>
+    <footer id="footer"></footer>
+  </main>
+</div>
+<div id="gate" hidden></div>
+<dialog id="dialog"></dialog>
+<div id="live" class="sr" aria-live="polite"></div>
+<canvas id="confetti" popover="manual" aria-hidden="true"></canvas>
+<script src="content.js"></script>
+<script src="faces.js"></script>
+<script src="core.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      SETUP_CODE: ${SETUP_CODE:?Set SETUP_CODE in .env}
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes: ["data:/data"]
+  caddy: # gets the https certificate, which notifications need
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:5317
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [app]
+volumes:
+  data:
+  caddy:

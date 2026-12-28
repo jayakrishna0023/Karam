@@ -1,0 +1,15 @@
+# For an Instabox machine: Instabox provides the https address, so no Caddy here.
+# docker compose -f compose.instabox.yaml up -d --build
+name: karam
+services:
+  app:
+    build: .
+    container_name: karam
+    restart: unless-stopped
+    ports: ["127.0.0.1:5317:5317"]
+    environment:
+      SETUP_CODE: ${SETUP_CODE:?Set SETUP_CODE in .env}
+      DOMAIN: ${DOMAIN:-}
+    volumes: ["data:/data"]
+volumes:
+  data:
