@@ -26,6 +26,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.200"/><circle cx="9" cy="17" r="2.200"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/>',
+  buzz: '<rect x="8" y="3" width="8" height="18" rx="2.200"/><path d="M11 17.500h2M4.500 8v8M1.500 10v4M19.500 8v8M22.500 10v4"/>',
   tick: '<path d="m5 12.5 4.5 4.500L19 7"/>',
 };
 const icon = (n, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.star}</svg>`;
@@ -204,3 +205,29 @@ function confetti(n) {
   })();
 }
 
+
+/* ---------- moods, streaks and special days ---------- */
+const MOODS = ["Rough", "Low", "Okay", "Good", "Great"];
+const FACE = ["M8 17c1.200-2 6.800-2 8 0", "M8.500 16.200c1-1 6-1 7 0", "M8.500 15.500h7", "M8 14.500c1.500 2 6.500 2 8 0", "M7.500 13.500h9c-.5 5-8.500 5-9 0z"];
+const moodFace = (m) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.500"/><path d="M9 9v1M15 9v1"/><path d="${FACE[m]}"/></svg>`;
+const plus = (d, n) => { const x = toDate(d); x.setDate(x.getDate() + n); return key(x); };
+// Days in a row on which both took a step. Today only counts once it has happened.
+function streaks() {
+  const both = (d) => stepped(0, d) && stepped(1, d);
+  let now = 0, best = 0;
+  for (let d = both(today) ? today : plus(today, -1); both(d); d = plus(d, -1)) now++;
+  for (const first of Object.keys(S.logs[0])) if (both(first) && !both(plus(first, -1))) { let n = 0; for (let d = first; both(d); d = plus(d, 1)) n++; best = Math.max(best, n); }
+  return { now, best };
+}
+function renderWeek() {
+  const days = Array.from({ length: 7 }, (_, i) => plus(today, i - 6)), { now, best } = streaks(), part = (s, d) => { const l = logOf(s, d); return l?.total ? Math.max(l.done / l.total, stepped(s, d) ? .08 : 0) : 0; };
+  const say = (n) => `${n} ${n === 1 ? "day" : "days"}`;
+  $("week").innerHTML = `<h2>Last 7 days</h2><div class="panel"><dl class="stats"><div><dt>In a row together</dt><dd>${say(now)}</dd></div><div><dt>Your best run</dt><dd>${say(best)}</dd></div></dl>
+    <div class="week">${days.map((d) => `<div role="img" aria-label="${toDate(d).toLocaleDateString(undefined, { weekday: "long" })}: ${[0, 1].map((s) => `${esc(nameOf(s))} ${logOf(s, d)?.done || 0} of ${logOf(s, d)?.total || habitsOf(s).length}`).join(", ")}"><span class="bars">${[0, 1].map((s) => `<i class="slot-${s}"><b style="transform:scaleY(${part(s, d)})"></b></i>`).join("")}</span><small ${d === today ? 'class="now"' : ""}>${toDate(d).toLocaleDateString(undefined, { weekday: "short" })}</small></div>`).join("")}</div></div>`;
+}
+const nextOf = (d) => { if (!d.yearly || d.day >= today) return d.day; const [, m, n] = d.day.split("-").map(Number), y = toDate(today).getFullYear(), on = key(new Date(y, m - 1, n)); return on >= today ? on : key(new Date(y + 1, m - 1, n)); };
+function renderDates() {
+  const list = S.dates.map((d) => { const next = nextOf(d); return { ...d, next, left: Math.round((toDate(next) - toDate(today)) / 864e5) }; }).sort((a, b) => (a.left < 0) - (b.left < 0) || Math.abs(a.left) - Math.abs(b.left));
+  $("dates").innerHTML = `<div class="head"><h2>Special days</h2><button class="btn" data-key="adddate" data-act="date">Add a day</button></div>
+    ${list.length ? `<ul class="habits">${list.map((d) => `<li class="date ${d.left ? "" : "now"}"><span class="count"><b>${d.left > 0 ? d.left : d.left ? icon("tick") : icon("heart")}</b>${d.left > 0 ? `<small>${d.left === 1 ? "day" : "days"}</small>` : ""}</span><div><h3>${esc(d.title)}</h3><p>${d.left ? "" : "Today, "}${toDate(d.next).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}${d.yearly ? ", every year" : ""}</p></div><button class="btn quiet" data-key="rd${d.id}" data-undate="${d.id}" aria-label="Remove ${esc(d.title)}">Remove</button></li>`).join("")}</ul>` : '<p class="muted">Add a birthday, an anniversary or a trip. You both get a reminder the day before and on the day.</p>'}`;
+}

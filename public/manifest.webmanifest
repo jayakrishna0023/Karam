@@ -1,6 +1,7 @@
 {
   "id": "/", "name": "Jaetha", "short_name": "Jaetha", "description": "Your resolutions, together.",
   "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
+  "shortcuts": [{ "name": "Buzz", "url": "/#today", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }, { "name": "Messages", "url": "/#msgs", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }],
   "background_color": "#eaf1f9", "theme_color": "#3d3a78",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },

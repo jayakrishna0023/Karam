@@ -25,6 +25,7 @@ class Store {
       if (e.status === 401) { this.forget(); return null; }
       if (!e.offline || !(this.state ||= this.read("sbs-state"))) throw e;
     }
+    this.state = { buzzes: [], buzzKinds: [], moods: [{}, {}], dates: [], ...this.state }; // a copy kept by an older version may lack these
     for (const [day, p] of Object.entries(this.pending)) this.apply(day, p);
     return this.state;
   }

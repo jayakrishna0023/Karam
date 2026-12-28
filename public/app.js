@@ -31,6 +31,48 @@ function renderPeople() {
       <span class="who"><b>${s === S.me ? "You" : esc(here ? nameOf(s) : "Partner")}</b><small>${here ? `${p}% today` : "Tap to invite"}</small></span></button>`;
   }).join("");
 }
+/* ---------- buzz ---------- */
+let buzzKind = 0, buzzing = false;
+const clockOf = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+function renderBuzz() {
+  const here = !!S.members[mate()], you = esc(nameOf(mate())), last = S.buzzes.find((b) => b.from === S.me), fresh = last && key(new Date(last.at)) === today;
+  const state = !here ? "" : fresh ? `${esc(last.body)}, ${clockOf(last.at)}. ${last.seen ? `${you} saw it.` : last.got ? `It reached ${you}'s phone.` : S.mateReachable ? `Waiting for ${you}'s phone.` : `${you} will see it in the app.`}`
+    : S.mateReachable ? `Makes ${you}'s phone ring and vibrate.` : `${you} needs to turn on notifications for this to ring when the app is closed.`;
+  $("buzz").innerHTML = !here ? "" : `<div class="panel buzz slot-${mate()}"><button class="buzzer ${buzzing ? "going" : ""}" data-key="buzz" data-buzz="" ${buzzing ? 'aria-disabled="true"' : ""}>${icon("buzz")}<span><b>Buzz ${you}</b><small>${esc(S.buzzKinds[buzzKind] || "")}</small></span></button>
+    <div class="quick" role="group" aria-label="What the buzz says">${S.buzzKinds.slice(0, -1).map((k, i) => `<button class="btn chip" data-key="bk${i}" data-kind="${i}" aria-pressed="${i === buzzKind}">${esc(k)}</button>`).join("")}</div><p class="muted" role="status">${state}</p></div>`;
+}
+async function buzz(kind) {
+  if (buzzing) return;
+  buzzing = true; renderBuzz(); navigator.vibrate?.([40, 40, 40]); live?.play("heart");
+  setTimeout(() => { buzzing = false; if (S) renderBuzz(); }, 4200);
+  await store.call("buzz", { kind }); showError(null); await refresh();
+}
+const ring = $("ring");
+let ringId = 0, ringLoop = 0;
+function hush() { clearInterval(ringLoop); ringLoop = 0; navigator.vibrate?.(0); }
+// A buzz that arrives while the app is open, or was missed while it was closed.
+function checkBuzz() {
+  const b = S.buzzes.find((x) => x.from !== S.me && !x.seen);
+  if (!b || document.hidden || b.id <= ringId) return;
+  const age = Date.now() - Date.parse(b.at); ringId = b.id;
+  if (age > 12 * 3600000) return void store.call("buzz/seen", { id: b.id }).catch(() => {});
+  const you = esc(nameOf(b.from));
+  ring.className = `slot-${b.from}`;
+  ring.innerHTML = `<div class="faces">${figure(b.from, 2, "full", "wave")}</div><h2 id="ringTitle">${you} ${age < 120000 ? "is buzzing you" : `buzzed you at ${clockOf(b.at)}`}</h2><p>${esc(b.body)}</p><div class="row"><button class="btn" data-ring="back" autofocus>Buzz back</button><button class="btn quiet" data-ring="ok">Got it</button></div>`;
+  if (!ring.open) ring.showModal();
+  hush(); if (age > 120000) return;
+  let n = 0; const go = () => { if (n++ > 3) return hush(); chime(); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([600, 150, 600]); }; ringLoop = setInterval(go, 1500); go();
+}
+ring.addEventListener("close", () => { hush(); store.call("buzz/seen", { id: ringId }).catch(() => {}); clearTray(`buzz${ringId}`); });
+
+/* ---------- moods ---------- */
+function renderMood() {
+  const mine = view === S.me, m = S.moods[view]?.[today], you = esc(nameOf(mate()));
+  $("mood").innerHTML = day !== today || !S.members[view] ? "" : mine
+    ? `<h2>How do you feel today?</h2><div class="moods slot-${S.me}" role="group" aria-label="Your mood">${MOODS.map((t, i) => `<button data-key="mood${i}" data-mood="${i}" aria-pressed="${m === i}">${moodFace(i)}<span>${t}</span></button>`).join("")}</div>${S.members[mate()] ? `<p class="muted">${you} can see this.${S.moods[mate()]?.[today] === undefined ? "" : ` ${you} feels ${MOODS[S.moods[mate()][today]].toLowerCase()} today.`}</p>` : ""}`
+    : m === undefined ? "" : `<div class="panel feels slot-${view}">${moodFace(m)}<p><b>${you} feels ${MOODS[m].toLowerCase()} today</b></p></div>`;
+}
+
 /* ---------- the 3D character ---------- */
 let live = null, tucked = 0, stageSeen = true;
 const MOVES = { book: "read", bulb: "read", pen: "read", list: "read", drop: "drink", walk: "walk", home: "walk", moon: "sleep", phone: "sleep", calm: "calm", star: "stretch", heart: "heart", chat: "talk", call: "talk", apple: "clap", leaf: "stretch", coin: "think" };
@@ -40,7 +82,7 @@ async function loadCharacter() {
     const mod = await import("/character.js");
     live = new mod.Stage($("body3d")); C3 = mod;
     new IntersectionObserver(([e]) => { stageSeen = e.isIntersecting; if (stageSeen) untuck(); }, { threshold: .35 }).observe($("stage"));
-    if (S) render();
+    if (S) { render(); if (ring.open) ring.querySelector(".faces").innerHTML = figure(mate(), 2, "full", "wave"); }
   } catch (e) { console.warn("3D character unavailable, using drawings:", e.message); C3 = live = null; $("app").classList.add("no3d"); }
 }
 function untuck() { clearTimeout(tucked); $("stageBox").classList.remove("tucked"); }
@@ -169,7 +211,7 @@ function chime() { // two soft notes, only once the page has been touched
     [[784, 0], [1175, .13]].forEach(([f, at]) => { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.12, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .45); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .5); });
   } catch { /* silent is fine */ }
 }
-async function clearTray() { try { const r = await navigator.serviceWorker?.getRegistration(); for (const n of await r?.getNotifications({ tag: "note" }) || []) n.close(); } catch { /* nothing to clear */ } }
+async function clearTray(tag = "note") { try { const r = await navigator.serviceWorker?.getRegistration(); for (const n of await r?.getNotifications({ tag }) || []) n.close(); } catch { /* nothing to clear */ } }
 const askPush = (why) => !window.isSecureContext ? "" : isIOS && !installed ? `<div class="ask"><p>${why} On iPhone, tap Share, then Add to Home Screen, and open the app from there.</p></div>`
   : !canPush ? "" : Notification.permission === "denied" ? `<div class="ask"><p>Notifications are blocked. Allow them for this app in your phone or browser settings.</p></div>`
   : `<div class="ask"><p>${why}</p><button class="btn" data-key="ask-${tab}" data-act="pushon">Turn on notifications</button></div>`;
@@ -215,8 +257,10 @@ function renderReminders() {
     : '<p>Turn these on so reminders and cheers reach you when the app is closed.</p><button class="btn" data-key="pon" data-act="pushon">Turn on notifications</button>';
   $("reminders").innerHTML = `<h2>Reminders</h2><div class="panel">${state}
     ${installEvent ? '<div class="install"><p>Put Jaetha on your home screen like any other app.</p><button class="btn" data-key="inst" data-act="install">Install app</button></div>' : ""}
-    <form id="settingsForm"><div class="two"><label>Morning <input type="time" name="morning" data-key="sm" value="${s.morning}"></label><label>Evening, if you're not finished <input type="time" name="evening" data-key="se" value="${s.evening}"></label></div>
+    ${S.apk && !installed && !isIOS ? '<div class="install"><p>The Android app buzzes harder and rings with its own sound. Open the file after it downloads, and allow your browser to install it if Android asks.</p><a class="btn" data-key="apk" href="/jaetha.apk" download="Jaetha.apk">Get the Android app</a></div>' : ""}
+    <form id="settingsForm"><div class="two"><label>Morning <input type="time" name="morning" data-key="sm" value="${s.morning}"></label><label>Evening <input type="time" name="evening" data-key="se" value="${s.evening}"></label></div>
     <label class="pick"><input type="checkbox" name="water" data-key="sw" ${s.water ? "checked" : ""}><span>Nudge me when I'm behind on water</span></label>
+    <label class="pick"><input type="checkbox" name="buzz" data-key="sb" ${s.buzz !== false ? "checked" : ""}><span>Let ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} buzz me</span></label>
     <label class="pick"><input type="checkbox" name="partner" data-key="sp" ${s.partner ? "checked" : ""}><span>Tell me when ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} makes progress</span></label></form></div>`;
 }
 function renderFooter() {
@@ -226,7 +270,7 @@ function renderFooter() {
 function render() {
   if (!S.members[view]) view = S.me;
   const el = document.activeElement, focus = el?.dataset?.key, caret = el?.type === "text" ? el.selectionStart : null;
-  renderTabs(); renderScene(); renderPeople(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderNotes(); renderNudge(); renderReminders(); renderFooter(); checkMessages();
+  renderTabs(); renderScene(); renderPeople(); renderBuzz(); renderMood(); renderStage(); renderToday(); renderTodos(); renderSurprise(); renderMonth(); renderWeek(); renderDates(); renderNotes(); renderNudge(); renderReminders(); renderFooter(); checkMessages(); checkBuzz();
   if (focus && document.activeElement !== el) {
     const again = document.querySelector(`#app [data-key="${CSS.escape(focus)}"]`);
     again?.focus({ preventScroll: true });
@@ -294,6 +338,11 @@ function addTodo() {
     <label>Remind at (optional) <input type="datetime-local" name="due"></label></div>
     <p class="error" role="alert"></p><div class="row"><button class="btn">Add to-do</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
 }
+function addDate() {
+  openDialog(`<form id="dateForm"><h2>Add a special day</h2><div class="fields"><label>What is it? <input type="text" name="title" maxlength="60" required autocomplete="off"></label>
+    <label>When? <input type="date" name="day" required></label></div><label class="pick"><input type="checkbox" name="yearly"><span>Repeat every year</span></label>
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Add day</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
+}
 function editLook() {
   const a = { outfit: 0, ...avatarOf(S.me) };
   const group = (title, k, items) => `<fieldset><legend>${title}</legend><div class="opts">${items.map((label, i) => `<label class="opt"><input type="radio" name="${k}" value="${i}" ${a[k] === i ? "checked" : ""}>${label}</label>`).join("")}</div></fieldset>`;
@@ -318,7 +367,7 @@ function exportCsv() {
 /* ---------- events ---------- */
 const ACTS = {
   today() { day = today; month = today.slice(0, 7); cheer = null; render(); },
-  habits: editHabits, todo: addTodo, look: editLook, csv: exportCsv,
+  habits: editHabits, todo: addTodo, date: addDate, look: editLook, csv: exportCsv,
   async stop() { await store.call("timer", { clear: true }); S.timer = null; render(); },
   pushon: turnOnPush,
   async pushoff() { await turnOffPush(); render(); },
@@ -334,6 +383,11 @@ const ACTS = {
 async function act(d) {
   if (d.habit) return setCount(d.habit, Number(d.i) + 1 === count(S.me, day, d.habit) ? Number(d.i) : Number(d.i) + 1); // tapping the last filled one undoes it
   if (d.tab) return showTab(d.tab);
+  if (d.kind) { buzzKind = Number(d.kind); render(); return; }
+  if (d.buzz !== undefined) return buzz(buzzKind);
+  if (d.ring) { ring.close(); return d.ring === "back" ? buzz(6) : undefined; }
+  if (d.mood) { const m = Number(d.mood); S.moods[S.me][today] = m; render(); return store.call("mood", { mood: m }); }
+  if (d.undate) { await store.call("date/remove", { id: Number(d.undate) }); return refresh(); }
   if (d.who) { view = Number(d.who); cheer = null; return render(); }
   if (d.day) { day = d.day; view = S.me; cheer = null; showTab("today"); return $("today").scrollIntoView({ block: "start" }); }
   if (d.month) { const [y, m] = month.split("-").map(Number); month = key(new Date(y, m - 1 + Number(d.month), 1)).slice(0, 7); return render(); }
@@ -362,6 +416,7 @@ const FORMS = {
     const data = new FormData(form), due = data.get("due");
     await store.call("todo", { title: data.get("title"), who: Number(data.get("who")), due: due ? new Date(due).toISOString() : null });
   },
+  async dateForm(form) { const d = new FormData(form); await store.call("date", { title: d.get("title"), day: d.get("day"), yearly: d.has("yearly") }); },
   async lookForm(form) { await store.call("me", { avatar: lookOf(form) }); },
 };
 document.addEventListener("submit", async (e) => {
@@ -385,7 +440,7 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("change", async (e) => {
   if (e.target.form?.id === "lookForm") $("lookNow").innerHTML = figure(S.me, 1, "full", null, lookOf(e.target.form));
   if (e.target.form?.id === "settingsForm") {
-    const d = new FormData(e.target.form), settings = { morning: d.get("morning"), evening: d.get("evening"), water: d.has("water"), partner: d.has("partner") };
+    const d = new FormData(e.target.form), settings = { morning: d.get("morning"), evening: d.get("evening"), water: d.has("water"), partner: d.has("partner"), buzz: d.has("buzz") };
     try { await store.call("me", { settings }); S.settings = settings; showError(null); } catch (x) { showError(x.message); }
   }
 });

@@ -1,5 +1,5 @@
 // Keeps the app opening with no signal, and shows notifications.
-const CACHE = "sbs-7";
+const CACHE = "sbs-8";
 const SHELL = ["/", "/style.css", "/content.js", "/faces.js", "/core.js", "/store.js", "/app.js", "/character.js", "/icon.svg", "/icon-192.png", "/note-message.png", "/note-reminder.png", "/note-cheer.png", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
@@ -13,12 +13,14 @@ self.addEventListener("fetch", (e) => {
 });
 // Four kinds of notification, each with its own picture and buzz. A message buzzes like a heartbeat.
 const LOOK = {
+  buzz: { icon: "/note-cheer.png", badge: "/badge-message.png", vibrate: [600, 150, 600, 150, 600, 150, 900], requireInteraction: true },
   message: { icon: "/note-message.png", badge: "/badge-message.png", vibrate: [90, 70, 90, 320, 90, 70, 90] },
   cheer: { icon: "/note-cheer.png", badge: "/badge.png", vibrate: [50, 40, 50, 40, 160] },
   todo: { icon: "/note-reminder.png", badge: "/badge.png", vibrate: [220] },
   reminder: { icon: "/note-reminder.png", badge: "/badge.png", vibrate: [220] },
 };
 const APPLE = /iphone|ipad|macintosh.*safari(?!.*chrome)/i.test(navigator.userAgent); // there, every push must show something
+const post = async (route, body) => { const r = await fetch(`/api/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(); };
 const windows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
 async function show(d) {
   const kind = LOOK[d.kind] ? d.kind : "reminder", data = { url: d.url || "/", kind }, options = { ...LOOK[kind], body: d.body || "", tag: d.tag, renotify: !!d.tag, data };
@@ -30,6 +32,10 @@ async function show(d) {
     options.actions = [{ action: "reply", type: "text", title: "Reply", placeholder: "Your message" }, { action: "love", title: "Send love" }];
     if (data.count > 1) d.title = `${d.title} (${data.count} messages)`;
     self.navigator.setAppBadge?.(data.count).catch(() => {});
+  }
+  if (kind === "buzz") {
+    data.id = d.id; options.actions = [{ action: "back", title: "Buzz back" }, { action: "love", title: "Send love" }];
+    post("buzz/got", { id: d.id }).catch(() => {}); // lets the sender know it arrived
   }
   await self.registration.showNotification(d.title || "Jaetha", options);
 }
@@ -45,13 +51,13 @@ async function openAt(url) {
 }
 // Reply straight from the notification, without opening the app.
 async function answer(body) {
-  try {
-    const r = await fetch("/api/note", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
-    if (!r.ok) throw new Error();
-  } catch { await self.registration.showNotification("Your reply wasn't sent", { ...LOOK.message, body: `Tap to open the app and try again: ${body}`, tag: "unsent", data: { url: "/#msgs", kind: "message" } }); }
+  try { await post("note", { body }); } catch { await self.registration.showNotification("Your reply wasn't sent", { ...LOOK.message, body: `Tap to open the app and try again: ${body}`, tag: "unsent", data: { url: "/#msgs", kind: "message" } }); }
 }
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  const { kind, id } = e.notification.data || {};
+  if (kind === "buzz") e.waitUntil(post("buzz/seen", { id }).catch(() => {}));
+  if (e.action === "back") return e.waitUntil(post("buzz", { kind: 6 }).catch(() => openAt("/#today")));
   const body = e.action === "love" ? "\u2764\uFE0F" : e.action === "reply" ? (e.reply || "").trim().slice(0, 500) : "";
   e.waitUntil(body ? answer(body) : openAt(e.notification.data?.url || "/"));
 });

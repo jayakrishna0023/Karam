@@ -40,6 +40,11 @@ db.exec(`
     id integer primary key, title text not null, who integer not null check (who in (0, 1, 2)), due text,
     done0 integer not null default 0, done1 integer not null default 0, reminded integer not null default 0,
     author integer not null references users(slot), at text not null);
+  create table if not exists buzzes (
+    id integer primary key, slot integer not null references users(slot), body text not null, at text not null,
+    got integer not null default 0, seen integer not null default 0);
+  create table if not exists moods (slot integer not null references users(slot), day text not null, mood integer not null, primary key (slot, day));
+  create table if not exists dates (id integer primary key, title text not null, day text not null, yearly integer not null default 0, author integer not null references users(slot));
   create table if not exists opened (step integer primary key);
   create table if not exists pushes (endpoint text primary key, slot integer not null references users(slot), sub text not null);
   create table if not exists sent (slot integer, day text, kind text, primary key (slot, day, kind));
@@ -100,7 +105,7 @@ const cleanHabits = (list) => {
 };
 const cleanAvatar = (a) => Object.fromEntries(["skin", "hair", "color", "extra", "outfit"].map((k) => [k, int(a?.[k] ?? 0, 0, 9)]));
 const clock = (v) => { if (v !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Oops(400, "Please choose a valid time."); return v; };
-const cleanSettings = (s) => ({ morning: clock(s?.morning ?? ""), evening: clock(s?.evening ?? ""), water: !!s?.water, partner: !!s?.partner });
+const cleanSettings = (s) => ({ morning: clock(s?.morning ?? ""), evening: clock(s?.evening ?? ""), water: !!s?.water, partner: !!s?.partner, buzz: s?.buzz !== false });
 const DEFAULT_SETTINGS = { morning: "08:00", evening: "20:30", water: true, partner: true };
 
 const user = (slot) => {
@@ -119,13 +124,14 @@ const changed = () => { for (const s of streams) s.res.write("data: changed\n\n"
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|notify\.windows\.com|push\.services\.mozilla\.com)$/;
 
 // Each kind looks and buzzes differently on the phone (see sw.js) and opens its own section.
-const KINDS = { note: ["message", "/#msgs"], partner: ["cheer", "/#today"], todo: ["todo", "/#todo"] };
-async function push(slot, title, body, tag) {
-  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"], urgent = kind === "message";
+const KINDS = { note: ["message", "/#msgs"], partner: ["cheer", "/#today"], todo: ["todo", "/#todo"], buzz: ["buzz", "/#today"], date: ["todo", "/#us"] };
+const BUZZ = ["Thinking of you", "Call me", "Come online", "Drink water", "I'm home", "Good night", "Right back at you"]; // the last one is the reply
+async function push(slot, title, body, tag, id) {
+  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"], urgent = kind === "message" || kind === "buzz";
   const rows = all("select endpoint, sub from pushes where slot = ?", slot);
   let ok = 0;
   await Promise.all(rows.map(async (r) => {
-    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url }), { TTL: urgent ? 3 * 86400 : 3600, urgency: urgent ? "high" : "normal", timeout: 10000 }); ok++; }
+    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url, id }), { TTL: kind === "message" ? 3 * 86400 : 3600, urgency: urgent ? "high" : "normal", timeout: 10000 }); ok++; }
     catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) run("delete from pushes where endpoint = ?", r.endpoint);
       else console.error("push failed:", e.statusCode || e.message);
@@ -134,6 +140,9 @@ async function push(slot, title, body, tag) {
   return ok;
 }
 const once = (slot, day, kind) => run("insert or ignore into sent values (?, ?, ?)", slot, day, kind).changes > 0;
+
+// A yearly date falls on the same day each year (29 February moves to 1 March when there isn't one).
+const fallsOn = (d, day) => d.yearly ? day >= d.day && new Date(Date.UTC(+day.slice(0, 4), d.day.slice(5, 7) - 1, +d.day.slice(8))).toISOString().slice(0, 10) === day : d.day === day;
 
 const WATER_TIMES = [[660, 1], [840, 2], [1020, 3]]; // 11:00, 14:00, 17:00 and bottles expected by then
 function tick(now = new Date()) {
@@ -155,6 +164,10 @@ function tick(now = new Date()) {
       if (mins >= at && mins < at + 30 && (p.water || 0) < Math.min(want, water.target) && once(slot, day, `water${at}`)) {
         push(slot, "Water break", `You're on ${p.water || 0} of ${water.target}. Time for a refill?`, "water");
       }
+    }
+    if (mins >= 540 && mins < 570) {
+      const next = new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10);
+      for (const d of all("select * from dates")) for (const [on, when] of [[day, "today"], [next, "tomorrow"]]) if (fallsOn(d, on) && once(slot, day, `date${d.id}`)) push(slot, `${d.title} is ${when}`, when === "today" ? "Make it a good one." : "One day to go.", `date${d.id}`);
     }
     if (u.timer && !u.timer.told && u.timer.ends <= now.getTime()) {
       run("update users set timer = ? where slot = ?", JSON.stringify({ ...u.timer, told: true }), slot);
@@ -226,6 +239,10 @@ const mine = {
     notes: all("select * from notes order by id desc limit 100").map((n) => ({ id: n.id, from: n.slot, body: n.body, at: n.at, seen: !!n.seen })),
     todos: all("select * from todos order by due is null, due, id").map((t) => ({ id: t.id, title: t.title, who: t.who, due: t.due, done: [!!t.done0, !!t.done1], author: t.author })),
     opened: all("select step from opened").map((o) => o.step),
+    buzzKinds: BUZZ, buzzes: all("select * from buzzes order by id desc limit 20").map((b) => ({ id: b.id, from: b.slot, body: b.body, at: b.at, got: !!b.got, seen: !!b.seen })),
+    moods: [0, 1].map((s) => Object.fromEntries(all("select day, mood from moods where slot = ? order by day desc limit 60", s).map((r) => [r.day, r.mood]))),
+    dates: all("select * from dates order by day").map((d) => ({ id: d.id, title: d.title, day: d.day, yearly: !!d.yearly })),
+    apk: fs.existsSync(path.join(DATA, "android", "jaetha.apk")),
   }),
   "POST /api/log": (b, me) => {
     const u = user(me), today = local(u.tz).day;
@@ -265,6 +282,32 @@ const mine = {
   },
   // Marks messages sent to me as read, up to the newest one on my screen.
   "POST /api/note/seen": (b, me) => { run("update notes set seen = 1 where slot = ? and id <= ? and seen = 0", 1 - me, int(b.id, 1, 1e9)); },
+  // Makes the partner's phone ring. "got" is set by their phone, "seen" by them.
+  "POST /api/buzz": async (b, me) => {
+    const body = BUZZ[int(b.kind, 0, BUZZ.length - 1)], mate = user(1 - me), now = Date.now();
+    if (!mate) throw new Oops(400, "Your partner hasn't joined yet.");
+    if (mate.settings.buzz === false) throw new Oops(403, `${mate.name} has switched buzzes off for now.`);
+    const recent = all("select at from buzzes where slot = ? and at > ? order by id desc", me, new Date(now - 600000).toISOString());
+    if (recent[0] && now - Date.parse(recent[0].at) < 4000) throw new Oops(429, "Give it a few seconds before the next buzz.");
+    if (recent.length >= 15) throw new Oops(429, `That's a lot of buzzing. Give ${mate.name} ten minutes.`);
+    const id = Number(run("insert into buzzes (slot, body, at) values (?, ?, ?)", me, body, new Date(now).toISOString()).lastInsertRowid);
+    changed(); // an open app rings at once, without waiting for the push service
+    return { id, sent: await push(1 - me, `${user(me).name} is buzzing you`, body, `buzz${id}`, id) };
+  },
+  "POST /api/buzz/got": (b, me) => { run("update buzzes set got = 1 where id = ? and slot = ?", int(b.id, 1, 1e9), 1 - me); },
+  "POST /api/buzz/seen": (b, me) => { run("update buzzes set got = 1, seen = 1 where id <= ? and slot = ? and seen = 0", int(b.id, 1, 1e9), 1 - me); },
+  "POST /api/mood": (b, me) => {
+    const u = user(me), day = local(u.tz).day, mood = int(b.mood, 0, 4);
+    run("insert into moods values (?, ?, ?) on conflict (slot, day) do update set mood = excluded.mood", me, day, mood);
+    if (mood < 2 && once(1 - me, day, "mate-low")) push(1 - me, `${u.name} is having a hard day`, "A buzz or a kind word would help.", "partner");
+  },
+  "POST /api/date": (b, me) => {
+    const title = text(b.title, 60, "what the day is");
+    if (!/^\d{4}-\d\d-\d\d$/.test(b.day) || Number.isNaN(Date.parse(b.day)) || new Date(b.day).toISOString().slice(0, 10) !== b.day) throw new Oops(400, "Please choose a valid date.");
+    if (get("select count(*) n from dates").n >= 100) throw new Oops(400, "That's plenty of dates. Remove one first.");
+    run("insert into dates (title, day, yearly, author) values (?, ?, ?, ?)", title, b.day, b.yearly ? 1 : 0, me);
+  },
+  "POST /api/date/remove": (b) => { run("delete from dates where id = ?", int(b.id, 1, 1e9)); },
   "POST /api/todo": (b, me) => {
     const title = text(b.title, 120, "what needs doing"), who = int(b.who, 0, 2);
     if (get("select count(*) n from todos").n >= 300) throw new Oops(400, "The list is full. Remove some finished ones first.");
@@ -302,16 +345,19 @@ const mine = {
 };
 
 /* ---------- web server ---------- */
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json", ".apk": "application/vnd.android.package-archive" };
 const PUBLIC = path.join(__dirname, "public");
 const files = new Map(fs.readdirSync(PUBLIC).filter((f) => TYPES[path.extname(f)]).map((f) => [`/${f}`, path.join(PUBLIC, f)]));
 files.set("/", path.join(PUBLIC, "index.html"));
+// The Android app lives in the data folder, because it is built for one address.
+files.set("/jaetha.apk", path.join(DATA, "android", "jaetha.apk"));
+files.set("/.well-known/assetlinks.json", path.join(DATA, "android", "assetlinks.json"));
 
 const cache = new Map(); // compressed copies, refreshed when a file changes
 function page(file) {
   const stamp = fs.statSync(file).mtimeMs, hit = cache.get(file);
   if (hit?.stamp === stamp) return hit;
-  const raw = fs.readFileSync(file), made = { stamp, raw, tag: `"${sha(raw).slice(0, 20)}"`, gz: file.endsWith(".png") ? null : zlib.gzipSync(raw) };
+  const raw = fs.readFileSync(file), made = { stamp, raw, tag: `"${sha(raw).slice(0, 20)}"`, gz: /\.(png|apk)$/.test(file) ? null : zlib.gzipSync(raw) };
   cache.set(file, made);
   return made;
 }
@@ -332,7 +378,7 @@ const server = http.createServer(async (req, res) => {
     const url = req.url.split("?")[0], route = `${req.method} ${url}`;
     if (!url.startsWith("/api/")) {
       const file = files.get(url);
-      if (!file || req.method !== "GET") { res.writeHead(404); return res.end("Not found"); }
+      if (!file || req.method !== "GET" || !fs.existsSync(file)) { res.writeHead(404); return res.end("Not found"); }
       const data = page(file), zip = data.gz && /\bgzip\b/.test(req.headers["accept-encoding"] || "");
       const head = { "Content-Type": TYPES[path.extname(file)], "Cache-Control": "no-cache", ETag: data.tag, Vary: "Accept-Encoding" };
       if (req.headers["if-none-match"] === data.tag) { res.writeHead(304, head); return res.end(); }
