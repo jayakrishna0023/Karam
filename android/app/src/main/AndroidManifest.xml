@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-  <application android:label="Jaetha" android:icon="@mipmap/icon" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:allowBackup="false">
+  <application android:label="Jaetha" android:icon="@mipmap/icon" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:allowBackup="false" android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity">
     <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
     <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity" android:exported="true" android:label="Jaetha">
       <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="${site}/" />
@@ -23,6 +23,9 @@
     </activity>
     <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
     <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
+    <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity">
+      <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="${site}/" />
+    </activity>
     <provider android:name="androidx.core.content.FileProvider" android:authorities="app.jaetha.files" android:grantUriPermissions="true" android:exported="false">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
     </provider>

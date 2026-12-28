@@ -509,7 +509,7 @@ async function boot() {
   if (!S) { const { people } = await store.call("hello"); return people ? askSignIn(people) : askRegister(); }
   view = S.me;
   $("gate").hidden = true; $("gate").innerHTML = ""; $("app").hidden = false;
-  if (!trail) { buildScene(); scrollTo(0, 0); }
+  if (!trail) { buildScene(); requestAnimationFrame(() => tab === "msgs" || scrollTo(0, 0)); }
   render(); checkTimer(); store.flush(); checkPush();
   store.call("me", { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {});
   if (!watching) { watching = true; store.watch(refresh); setInterval(checkTimer, 1000); }
