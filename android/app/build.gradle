@@ -13,8 +13,8 @@ android {
     applicationId "app.jaetha"
     minSdk 26
     targetSdk 36
-    versionCode 3
-    versionName "1.2"
+    versionCode 4
+    versionName "1.3"
     manifestPlaceholders = [site: site, host: new URI(site).host, scheme: new URI(site).scheme]
     resValue "string", "asset_statements", """[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "web", "site": "${site}" } }]""".replace('"', '\\"')
   }
