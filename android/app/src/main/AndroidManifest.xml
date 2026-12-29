@@ -1,6 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-  <application android:label="Jaetha" android:icon="@mipmap/icon" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:allowBackup="false" android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <application android:label="Jaetha" android:icon="@mipmap/icon" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:allowBackup="false" android:usesCleartextTraffic="${cleartext}" android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity">
     <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
     <activity android:name=".Launch" android:exported="true" android:label="Jaetha">
       <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="${site}/" />
@@ -29,7 +36,7 @@
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="jaetha" android:host="notifications" />
+        <data android:scheme="jaetha" />
       </intent-filter>
     </activity>
     <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
@@ -40,6 +47,13 @@
     <provider android:name="androidx.core.content.FileProvider" android:authorities="app.jaetha.files" android:grantUriPermissions="true" android:exported="false">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
     </provider>
+    <service android:name=".Listener" android:exported="false" android:foregroundServiceType="remoteMessaging" />
+    <receiver android:name=".Act" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
     <service android:name=".Notifications" android:exported="true">
       <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/small" />
       <intent-filter>

@@ -1,5 +1,5 @@
 // Keeps the app opening with no signal, and shows notifications.
-const CACHE = "sbs-13";
+const CACHE = "sbs-14";
 const SHELL = ["/", "/style.css", "/content.js", "/faces.js", "/core.js", "/store.js", "/app.js", "/character.js", "/icon.svg", "/hello-jai.png", "/hello-swee.png", "/walk.webp", "/walk-still.webp", "/sound-buzz.mp3", "/sound-message.mp3", "/sound-reminder.mp3", "/sound-cheer.mp3", "/icon-192.png", "/note-message.png", "/note-reminder.png", "/note-cheer.png", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
@@ -11,7 +11,7 @@ self.addEventListener("fetch", (e) => {
     return res;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || Response.error())));
 });
-// Four kinds of notification, each with its own picture and buzz. A message buzzes like a heartbeat.
+// Four kinds of notification, each with its own picture and buzz.
 const LOOK = {
   buzz: { icon: "/note-cheer.png", badge: "/badge-message.png", vibrate: [500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 900], requireInteraction: true },
   message: { icon: "/note-message.png", badge: "/badge-message.png", vibrate: [80, 50, 80, 50, 120, 80, 260] },
@@ -43,7 +43,7 @@ async function show(d) {
   }
   if (kind === "buzz") {
     data.id = d.id; options.actions = [{ action: "back", title: "Buzz back" }, { action: "love", title: "Send love" }];
-    post("buzz/got", { id: d.id }).catch(() => {}); // lets the sender know it arrived
+    if (!d.tag.includes("~")) post("buzz/got", { id: d.id }).catch(() => {}); // lets the sender know it arrived; the Android app confirms for itself
   }
   await self.registration.showNotification(d.title || "Jaetha", options);
 }

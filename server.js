@@ -51,6 +51,12 @@ db.exec(`
 `);
 if (!db.prepare("pragma table_info(notes)").all().some((c) => c.name === "seen")) db.exec("alter table notes add column seen integer not null default 0");
 if (!db.prepare("pragma table_info(notes)").all().some((c) => c.name === "loved")) db.exec("alter table notes add column loved integer not null default 0");
+if (!db.prepare("pragma table_info(pushes)").all().some((c) => c.name === "phone")) db.exec("alter table pushes add column phone text; alter table sessions add column phone text");
+// A phone with the Android app keeps its own line open. "alerts" holds what it hasn't confirmed yet; ids are never used twice.
+db.exec(`
+  create table if not exists phones (key text primary key, slot integer not null references users(slot), bell integer not null default 1, battery integer not null default 0, seen integer not null default 0);
+  create table if not exists alerts (id integer primary key autoincrement, phone text not null references phones(key) on delete cascade, data text not null, until integer not null);
+`);
 const get = (sql, ...a) => db.prepare(sql).get(...a);
 const all = (sql, ...a) => db.prepare(sql).all(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -128,20 +134,42 @@ const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|notify\.windows
 // Each kind looks and buzzes differently on the phone (see sw.js) and opens its own section.
 const KINDS = { note: ["message", "/#msgs"], partner: ["cheer", "/#today"], todo: ["todo", "/#todo"], buzz: ["buzz", "/#today"], date: ["todo", "/#us"] };
 const BUZZ = ["Thinking of you", "Call me", "Come online", "Drink water", "I'm home", "Good night", "Right back at you"]; // the last one is the reply
-// Always urgent: a sleeping phone holds anything less until it is next picked up.
+const lines = new Map(); // phone key -> its open line
+const waiting = new Map(); // alert id -> called when the phone confirms it
+const taken = (n) => new Promise((done) => { waiting.set(n, done); setTimeout(done, 5000, false); }).finally(() => waiting.delete(n));
+// Always urgent: a sleeping phone holds anything less until it is next picked up. A reminder is worth nothing hours later.
+const LIFE = { message: 3 * 86400, buzz: 3600, reminder: 3600 };
 async function push(slot, title, body, tag, id) {
-  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"];
-  const rows = all("select endpoint, sub from pushes where slot = ?", slot);
-  let ok = 0;
-  await Promise.all(rows.map(async (r) => {
-    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url, id }), { TTL: kind === "message" ? 3 * 86400 : kind === "buzz" ? 3600 : 6 * 3600, urgency: "high", timeout: 10000 }); ok++; }
+  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"], life = LIFE[kind] || 6 * 3600;
+  const web = async (rows, tag) => (await Promise.all(rows.map(async (r) => {
+    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url, id }), { TTL: life, urgency: "high", timeout: 10000 }); return 1; }
     catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) run("delete from pushes where endpoint = ?", r.endpoint);
       else console.error("push failed:", e.statusCode || e.message);
+      return 0;
     }
-  }));
-  return ok;
+  }))).reduce((a, b) => a + b, 0);
+  const sent = await Promise.all([
+    web(all("select endpoint, sub from pushes where slot = ? and (phone is null or phone not in (select key from phones))", slot), tag),
+    // The app's own line first. If the phone doesn't confirm, the browser's push service tries too; the number after ~ stops a second ring.
+    ...all("select key from phones where slot = ?", slot).map(async ({ key }) => {
+      const data = { kind, tag, title, body, url, id, at: Date.now() };
+      const n = Number(run("insert into alerts (phone, data, until) values (?, ?, ?)", key, JSON.stringify(data), Date.now() + life * 1000).lastInsertRowid);
+      const line = lines.get(key);
+      if (line) { line.write(`data: ${JSON.stringify({ n, ...data })}\n\n`); if (await taken(n)) return 1; }
+      return web(all("select endpoint, sub from pushes where slot = ? and phone = ?", slot, key), `${tag}~${n}`);
+    }),
+  ]);
+  return sent.reduce((a, b) => a + b, 0);
 }
+// Seen on one screen: take it off the phones as well.
+function clear(slot, kind) {
+  for (const { key } of all("select key from phones where slot = ?", slot)) {
+    run("delete from alerts where phone = ? and json_extract(data, '$.kind') = ?", key, kind);
+    lines.get(key)?.write(`data: ${JSON.stringify({ clear: kind })}\n\n`);
+  }
+}
+const hangUp = () => { for (const [key, line] of lines) if (!get("select 1 from phones where key = ?", key)) line.end(); }; // phones that were signed out
 const once = (slot, day, kind) => run("insert or ignore into sent values (?, ?, ?)", slot, day, kind).changes > 0;
 
 // A yearly date falls on the same day each year (29 February moves to 1 March when there isn't one).
@@ -149,6 +177,7 @@ const fallsOn = (d, day) => d.yearly ? day >= d.day && new Date(Date.UTC(+day.sl
 
 const WATER_TIMES = [[660, 1], [840, 2], [1020, 3]]; // 11:00, 14:00, 17:00 and bottles expected by then
 function tick(now = new Date()) {
+  run("delete from alerts where until < ?", now.getTime());
   for (const slot of [0, 1]) {
     const u = user(slot);
     if (!u) continue;
@@ -199,7 +228,7 @@ const YEAR = 365 * 86400;
 function signIn(res, slot) {
   const token = crypto.randomBytes(32).toString("hex");
   run("delete from sessions where seen < ?", Date.now() - YEAR * 1000);
-  run("insert into sessions values (?, ?, ?)", sha(token), slot, Date.now());
+  run("insert into sessions (hash, slot, seen) values (?, ?, ?)", sha(token), slot, Date.now());
   res.setHeader("Set-Cookie", cookie(token, YEAR));
 }
 
@@ -232,12 +261,15 @@ const open = {
   },
 };
 
+// The Android app behind this sign-in, if there is one.
+const phoneOf = (token) => { const p = get("select key, bell, battery from phones where key = (select phone from sessions where hash = ?)", sha(token)); return p ? { live: lines.has(p.key), bell: !!p.bell, battery: !!p.battery } : null; };
+
 // Everything here acts on `me`, the signed-in person. There is no way to name the other one.
 const mine = {
-  "GET /api/state": (_, me) => ({
+  "GET /api/state": (_, me, token) => ({
     me, username: get("select username from users where slot = ?", me).username, code: inviteCode, pushKey: vapid.publicKey,
     members: [0, 1].map((s) => { const u = user(s); return u ? { name: u.name, habits: u.habits, avatar: u.avatar } : null; }),
-    settings: user(me).settings, timer: user(me).timer || null, devices: get("select count(*) n from pushes where slot = ?", me).n, mateReachable: !!get("select 1 from pushes where slot = ?", 1 - me),
+    settings: user(me).settings, timer: user(me).timer || null, devices: get("select count(*) n from pushes where slot = ?", me).n, mateReachable: !!get("select 1 from pushes where slot = ? union select 1 from phones where slot = ?", 1 - me, 1 - me), phone: phoneOf(token),
     logs: [0, 1].map((s) => Object.fromEntries(all("select * from logs where slot = ?", s).map((r) => [r.day, { p: JSON.parse(r.progress), done: r.done, total: r.total }]))),
     notes: all("select * from notes order by id desc limit 100").map((n) => ({ id: n.id, from: n.slot, body: n.body, at: n.at, seen: !!n.seen, loved: !!n.loved })),
     todos: all("select * from todos order by due is null, due, id").map((t) => ({ id: t.id, title: t.title, who: t.who, due: t.due, done: [!!t.done0, !!t.done1], author: t.author })),
@@ -268,6 +300,8 @@ const mine = {
     if (typeof b.next !== "string" || b.next.length < 8 || b.next.length > 200) throw new Oops(400, "Please choose a password with at least 8 characters.");
     run("update users set pass = ? where slot = ?", hashPass(b.next), me);
     run("delete from sessions where slot = ? and hash != ?", me, sha(token)); // other devices have to sign in again
+    run("delete from pushes where slot = ?", me); // and get no more alerts; this one reconnects by itself
+    run("delete from phones where slot = ? and key is not (select phone from sessions where hash = ?)", me, sha(token)); hangUp();
     tries.delete(`password ${me}`);
   },
   "POST /api/me": (b, me) => {
@@ -288,8 +322,9 @@ const mine = {
   "POST /api/open": (b) => { run("insert or ignore into opened values (?)", int(b.step, 1, 5000)); },
   "POST /api/note": (b, me) => {
     const body = text(b.body, 500, "your message");
-    run("insert into notes (slot, body, at) values (?, ?, ?)", me, body, new Date().toISOString());
-    push(1 - me, user(me).name, body, "note");
+    const id = run("insert into notes (slot, body, at) values (?, ?, ?)", me, body, new Date().toISOString()).lastInsertRowid;
+    const tell = () => { if (!get("select seen from notes where id = ?", id).seen) push(1 - me, user(me).name, body, "note"); };
+    if (here(1 - me)) setTimeout(tell, 1500).unref(); else tell(); // an open chat marks it as read first, so nothing rings
   },
   // Marks messages sent to me as read, up to the newest one on my screen.
   // A heart on a message the partner wrote. Tapping again takes it back.
@@ -299,7 +334,7 @@ const mine = {
     run("update notes set loved = ? where id = ?", n.loved ? 0 : 1, b.id);
     if (!n.loved && !here(1 - me) && once(1 - me, local(user(1 - me).tz).day, `love${b.id}`)) push(1 - me, `${user(me).name} loved your message`, n.body, "partner");
   },
-  "POST /api/note/seen": (b, me) => { run("update notes set seen = 1 where slot = ? and id <= ? and seen = 0", 1 - me, int(b.id, 1, 1e9)); },
+  "POST /api/note/seen": (b, me) => { run("update notes set seen = 1 where slot = ? and id <= ? and seen = 0", 1 - me, int(b.id, 1, 1e9)); clear(me, "message"); },
   // Makes the partner's phone ring. "got" is set by their phone, "seen" by them.
   "POST /api/buzz": async (b, me) => {
     const body = BUZZ[int(b.kind, 0, BUZZ.length - 1)], mate = user(1 - me), now = Date.now();
@@ -313,7 +348,7 @@ const mine = {
     return { id, sent: await push(1 - me, `${user(me).name} is buzzing you`, body, `buzz${id}`, id) };
   },
   "POST /api/buzz/got": (b, me) => { run("update buzzes set got = 1 where id = ? and slot = ?", int(b.id, 1, 1e9), 1 - me); },
-  "POST /api/buzz/seen": (b, me) => { run("update buzzes set got = 1, seen = 1 where id <= ? and slot = ? and seen = 0", int(b.id, 1, 1e9), 1 - me); },
+  "POST /api/buzz/seen": (b, me) => { run("update buzzes set got = 1, seen = 1 where id <= ? and slot = ? and seen = 0", int(b.id, 1, 1e9), 1 - me); clear(me, "buzz"); },
   "POST /api/mood": (b, me) => {
     const u = user(me), day = local(u.tz).day, mood = int(b.mood, 0, 4);
     run("insert into moods values (?, ?, ?) on conflict (slot, day) do update set mood = excluded.mood", me, day, mood);
@@ -352,14 +387,42 @@ const mine = {
     if (!h || h.unit !== "min") throw new Oops(400, "That habit doesn't use a timer.");
     run("update users set timer = ? where slot = ?", JSON.stringify({ habit: h.id, name: h.name, day: local(u.tz).day, count: int(b.count, 1, h.target), ends: Date.now() + h.per * 60000 }), me);
   },
-  "POST /api/push": (b, me) => {
+  "POST /api/push": (b, me, token) => {
     let host = "";
     try { const u = new URL(b.sub.endpoint); if (u.protocol === "https:") host = u.hostname; } catch { /* refused below */ }
     if (!PUSH_HOSTS.test(host) || !b.sub.keys?.p256dh || !b.sub.keys?.auth) throw new Oops(400, "This browser's notification service isn't supported.");
-    run("insert into pushes values (?, ?, ?) on conflict (endpoint) do update set slot = excluded.slot, sub = excluded.sub", b.sub.endpoint, me, JSON.stringify(b.sub));
+    run("insert into pushes (endpoint, slot, sub, phone) values (?, ?, ?, (select phone from sessions where hash = ?)) on conflict (endpoint) do update set slot = excluded.slot, sub = excluded.sub, phone = excluded.phone", b.sub.endpoint, me, JSON.stringify(b.sub), sha(token));
   },
   "POST /api/push/off": (b, me) => { run("delete from pushes where endpoint = ? and slot = ?", String(b.endpoint), me); },
-  "POST /api/push/test": async (_, me) => ({ sent: await push(me, "It works", "This is where your cheers and reminders will show up.", "test") }),
+  // Later, so there's time to leave the app and lock the phone.
+  "POST /api/push/test": async (b, me) => {
+    const go = () => push(me, "It works", "Jaetha can reach you when the app is closed.", "test");
+    if (b.after) { setTimeout(go, int(b.after, 1, 60) * 1000).unref(); return { sent: 1 }; }
+    return { sent: await go() };
+  },
+  // The Android app hands its page a secret key; from then on that phone is this person's.
+  "POST /api/phone": (b, me, token) => {
+    if (!/^[a-f0-9]{64}$/.test(b.key)) throw new Oops(400, "That phone isn't valid.");
+    const key = sha(b.key), old = get("select phone from sessions where hash = ?", sha(token)).phone;
+    run("delete from phones where (key = ? and key != ?) or (key = ? and slot != ?)", old, key, key, me);
+    run("insert or ignore into phones (key, slot, seen) values (?, ?, ?)", key, me, Date.now());
+    run("update sessions set phone = ? where hash = ?", key, sha(token));
+    run("delete from phones where slot = ? and key not in (select key from phones where slot = ? order by seen desc limit 5)", me, me); hangUp();
+  },
+  "POST /api/phone/off": (_, me, token) => { run("delete from phones where key = (select phone from sessions where hash = ?)", sha(token)); hangUp(); },
+};
+
+// What the Android app itself may do with its key: listen, confirm, and answer from a notification.
+const phone = {
+  "POST /api/phone/got": (b, me, key) => {
+    const a = get("select data from alerts where id = ? and phone = ?", int(b.n, 1, 1e12), key);
+    waiting.get(b.n)?.(true);
+    if (!a) return;
+    run("delete from alerts where id = ?", b.n);
+    const d = JSON.parse(a.data); if (d.kind === "buzz") mine["POST /api/buzz/got"]({ id: d.id }, me);
+  },
+  "POST /api/phone/state": (b, _, key) => { run("update phones set bell = ?, battery = ? where key = ?", b.bell ? 1 : 0, b.battery ? 1 : 0, key); },
+  "POST /api/note": mine["POST /api/note"], "POST /api/buzz": mine["POST /api/buzz"], "POST /api/buzz/seen": mine["POST /api/buzz/seen"],
 };
 
 /* ---------- web server ---------- */
@@ -412,11 +475,27 @@ const server = http.createServer(async (req, res) => {
     }
     if (Object.hasOwn(open, route)) return json(200, open[route](req.method === "POST" ? await readBody(req) : {}, req, res));
 
+    if (req.headers["x-phone"]) {
+      const key = sha(String(req.headers["x-phone"])), p = get("select slot from phones where key = ?", key);
+      if (!p) throw new Oops(401, "This phone isn't signed in.");
+      if (route === "GET /api/phone/listen") {
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+        res.write(": hello\n\n");
+        lines.get(key)?.end(); lines.set(key, res); run("update phones set seen = ? where key = ?", Date.now(), key); changed();
+        for (const a of all("select id, data from alerts where phone = ? and until > ? order by id", key, Date.now())) res.write(`data: ${JSON.stringify({ n: a.id, ...JSON.parse(a.data) })}\n\n`);
+        req.on("close", () => { if (lines.get(key) === res) { lines.delete(key); changed(); } });
+        return;
+      }
+      if (!Object.hasOwn(phone, route)) throw new Oops(404, "Not found.");
+      json(200, await phone[route](await readBody(req), p.slot, key));
+      return changed();
+    }
     const token = tokenOf(req), session = token && get("select slot, seen from sessions where hash = ?", sha(token));
     if (!session) throw new Oops(401, "Please sign in.");
     if (Date.now() - session.seen > 86400000) { run("update sessions set seen = ? where hash = ?", Date.now(), sha(token)); res.setHeader("Set-Cookie", cookie(token, YEAR)); }
     const me = session.slot;
     if (route === "POST /api/logout") {
+      mine["POST /api/phone/off"]({}, me, token);
       run("delete from sessions where hash = ?", sha(token));
       res.setHeader("Set-Cookie", cookie("", 0));
       return json(200);
@@ -446,11 +525,12 @@ const server = http.createServer(async (req, res) => {
 if (process.argv[2] === "reset-password") {
   const pw = crypto.randomBytes(6).toString("hex");
   const n = run("update users set pass = ? where username = ?", hashPass(pw), String(process.argv[3] || "").toLowerCase()).changes;
-  if (n) run("delete from sessions where slot = (select slot from users where username = ?)", process.argv[3].toLowerCase());
+  if (n) for (const t of ["sessions", "pushes", "phones"]) run(`delete from ${t} where slot = (select slot from users where username = ?)`, process.argv[3].toLowerCase());
   console.log(n ? `New password for ${process.argv[3]}: ${pw}` : "No one has that username.");
 } else if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`Jaetha is running at http://${HOST}:${PORT}`));
   setInterval(() => { try { tick(); } catch (e) { console.error(e); } }, 15000);
   setInterval(() => { for (const s of streams) s.res.write(": still here\n\n"); }, 25000);
+  setInterval(() => { for (const line of lines.values()) line.write(": still here\n\n"); }, 50000); // less often, to spare the battery
 }
 module.exports = { server, tick, db, webpush };
