@@ -259,6 +259,23 @@ span.tap { cursor: default; }
 #notes > .muted { flex: 1; }
 .compose { bottom: calc(67px + env(safe-area-inset-bottom)); }
 
+/* opening screen: the sun comes up behind the two of you. Its first frame matches the Android app's splash picture. */
+#loader { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 16px; background: var(--indigo); color: #fff; transition: opacity .35s ease-out; }
+#loader.gone { opacity: 0; pointer-events: none; }
+#loader b { font: 700 2.25rem/1 var(--display); animation: rise .5s .2s ease-out backwards; }
+.pair { position: relative; width: 280px; height: 240px; }
+.pair img { position: absolute; bottom: 4px; width: 134px; height: 220px; transform-origin: 50% 96%; }
+.pair img:nth-of-type(1) { left: 18px; } .pair img:nth-of-type(2) { right: 18px; }
+.pair .ground { position: absolute; inset: auto 0 0; height: 36px; border-radius: 50%; background: #3f9a6c; }
+.pair .dawn { position: absolute; inset: 0 0 18px; overflow: hidden; }
+.pair .dawn::before { content: ""; position: absolute; left: 50%; top: 20px; width: 184px; height: 184px; margin-left: -92px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 18px rgb(255 200 61 / .28); }
+#loader .dawn::before { animation: dawn 1.2s cubic-bezier(.2, .8, .3, 1) backwards; }
+#loader img { animation: skip 1.1s 1s cubic-bezier(.3, 0, .4, 1) infinite; }
+#loader img:nth-of-type(2) { animation-delay: 1.55s; }
+@keyframes dawn { from { transform: translateY(240px); } }
+@keyframes skip { 0%, 50%, 100% { transform: none; } 8% { transform: scale(1.04, .95); } 25% { transform: translateY(-18px) scale(.98, 1.03); } 42% { transform: scale(1.03, .96); } }
+.gate-card .pair { margin: 0 auto 16px; }
+
 /* dialogs and first run */
 dialog { border: 0; border-radius: 24px; padding: 28px 24px; width: min(460px, calc(100vw - 32px)); max-height: 88dvh; overflow: auto; color: var(--ink); }
 dialog::backdrop { background: rgb(29 39 71 / .6); }
@@ -293,6 +310,7 @@ legend { font: 700 1.1rem var(--display); padding: 0; margin-bottom: 4px; }
 .fields label { font-weight: 700; display: grid; gap: 4px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .error { color: #a5123c; font-weight: 600; }
+.error:not(:empty) { margin-bottom: 12px; }
 #gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: linear-gradient(#3d3a78, #a0628f 60%, #f5a97f); }
 .gate-card { background: #fff; border-radius: 24px; padding: 28px 24px; width: min(440px, 100%); }
 .gate-card h1 { font-size: 2.1rem; margin-bottom: 8px; }

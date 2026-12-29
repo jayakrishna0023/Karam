@@ -1,6 +1,6 @@
 // Keeps the app opening with no signal, and shows notifications.
-const CACHE = "sbs-9";
-const SHELL = ["/", "/style.css", "/content.js", "/faces.js", "/core.js", "/store.js", "/app.js", "/character.js", "/icon.svg", "/icon-192.png", "/note-message.png", "/note-reminder.png", "/note-cheer.png", "/manifest.webmanifest"];
+const CACHE = "sbs-10";
+const SHELL = ["/", "/style.css", "/content.js", "/faces.js", "/core.js", "/store.js", "/app.js", "/character.js", "/icon.svg", "/hello-jai.png", "/hello-swee.png", "/icon-192.png", "/note-message.png", "/note-reminder.png", "/note-cheer.png", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {

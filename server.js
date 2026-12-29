@@ -232,7 +232,7 @@ const open = {
 // Everything here acts on `me`, the signed-in person. There is no way to name the other one.
 const mine = {
   "GET /api/state": (_, me) => ({
-    me, code: inviteCode, pushKey: vapid.publicKey,
+    me, username: get("select username from users where slot = ?", me).username, code: inviteCode, pushKey: vapid.publicKey,
     members: [0, 1].map((s) => { const u = user(s); return u ? { name: u.name, habits: u.habits, avatar: u.avatar } : null; }),
     settings: user(me).settings, timer: user(me).timer || null, devices: get("select count(*) n from pushes where slot = ?", me).n, mateReachable: !!get("select 1 from pushes where slot = ?", 1 - me),
     logs: [0, 1].map((s) => Object.fromEntries(all("select * from logs where slot = ?", s).map((r) => [r.day, { p: JSON.parse(r.progress), done: r.done, total: r.total }]))),
@@ -258,6 +258,14 @@ const mine = {
         if (once(1 - me, today, "mate-full")) push(1 - me, `${u.name} finished a full day`, "Send some love, or catch up with one small thing.", "partner");
       } else if (Object.keys(p).length && once(1 - me, today, "mate-first")) push(1 - me, `${u.name} took a step today`, "The sky is getting lighter. Join in?", "partner");
     }
+  },
+  "POST /api/password": (b, me, token) => {
+    limit(`password ${me}`);
+    if (!checkPass(String(b.old || "").slice(0, 200), get("select pass from users where slot = ?", me).pass)) throw new Oops(403, "That isn't your current password.");
+    if (typeof b.next !== "string" || b.next.length < 8 || b.next.length > 200) throw new Oops(400, "Please choose a password with at least 8 characters.");
+    run("update users set pass = ? where slot = ?", hashPass(b.next), me);
+    run("delete from sessions where slot = ? and hash != ?", me, sha(token)); // other devices have to sign in again
+    tries.delete(`password ${me}`);
   },
   "POST /api/me": (b, me) => {
     const u = user(me);
@@ -411,7 +419,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (!Object.hasOwn(mine, route)) throw new Oops(404, "Not found.");
-    const out = await mine[route](req.method === "POST" ? await readBody(req) : {}, me);
+    const out = await mine[route](req.method === "POST" ? await readBody(req) : {}, me, token);
     json(200, out);
     if (req.method === "POST") changed();
   } catch (e) {

@@ -1,4 +1,5 @@
 const store = new Store();
+history.scrollRestoration = "manual"; // like an app: always open at the top
 let view = 0;      // whose day is on screen
 let cheer = null;
 const mate = () => 1 - S.me;
@@ -265,7 +266,7 @@ function renderReminders() {
 }
 function renderFooter() {
   $("invite").innerHTML = S.members[mate()] ? "" : `<div class="panel"><h2>Bring your partner</h2><p>They open this same address, choose Create account and enter this code:</p><p class="code">${esc(S.code)}</p><button class="btn" data-key="copy" data-act="copy">Copy code</button></div>`;
-  $("footer").innerHTML = `<h2>You</h2><div class="me"><span class="mini big">${figure(S.me, 1, "head")}</span><div><h3>${esc(nameOf(S.me))}</h3><p class="muted">${stepsIn(S.me)} ${stepsIn(S.me) === 1 ? "day" : "days"} on the path</p></div><button class="btn" data-key="look" data-act="look">Change my character</button></div><div class="row"><button class="btn quiet" data-key="csv" data-act="csv">Export for Excel</button><button class="btn quiet" data-key="out" data-act="signout">Sign out</button></div>`;
+  $("footer").innerHTML = `<h2>You</h2><div class="me"><span class="mini big">${figure(S.me, 1, "head")}</span><div><h3>${esc(nameOf(S.me))}</h3><p class="muted">${stepsIn(S.me)} ${stepsIn(S.me) === 1 ? "day" : "days"} on the path</p></div><button class="btn" data-key="look" data-act="look">Change my character</button></div><div class="row"><button class="btn quiet" data-key="csv" data-act="csv">Export for Excel</button><button class="btn quiet" data-key="pass" data-act="password">Change password</button><button class="btn quiet" data-key="out" data-act="signout">Sign out</button></div>`;
 }
 function render() {
   if (!S.members[view]) view = S.me;
@@ -338,6 +339,11 @@ function addTodo() {
     <label>Remind at (optional) <input type="datetime-local" name="due"></label></div>
     <p class="error" role="alert"></p><div class="row"><button class="btn">Add to-do</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
 }
+function changePassword() {
+  openDialog(`<form id="passForm"><h2>Change password</h2><div class="fields"><input type="text" name="username" autocomplete="username" value="${esc(S.username)}" hidden><label>Current password <input type="password" name="old" required autocomplete="current-password"></label>
+    <label>New password (8 characters or more) <input type="password" name="next" required minlength="8" maxlength="200" autocomplete="new-password"></label></div>
+    <p class="error" role="alert"></p><div class="row"><button class="btn">Save password</button><button type="button" class="btn quiet" data-close>Cancel</button></div></form>`);
+}
 function addDate() {
   openDialog(`<form id="dateForm"><h2>Add a special day</h2><div class="fields"><label>What is it? <input type="text" name="title" maxlength="60" required autocomplete="off"></label>
     <label>When? <input type="date" name="day" required></label></div><label class="pick"><input type="checkbox" name="yearly"><span>Repeat every year</span></label>
@@ -367,7 +373,7 @@ function exportCsv() {
 /* ---------- events ---------- */
 const ACTS = {
   today() { day = today; month = today.slice(0, 7); cheer = null; render(); },
-  habits: editHabits, todo: addTodo, date: addDate, look: editLook, csv: exportCsv,
+  habits: editHabits, todo: addTodo, date: addDate, password: changePassword, look: editLook, csv: exportCsv,
   async stop() { await store.call("timer", { clear: true }); S.timer = null; render(); },
   pushon: turnOnPush,
   async pushoff() { await turnOffPush(); render(); },
@@ -416,6 +422,7 @@ const FORMS = {
     const data = new FormData(form), due = data.get("due");
     await store.call("todo", { title: data.get("title"), who: Number(data.get("who")), due: due ? new Date(due).toISOString() : null });
   },
+  async passForm(form) { const d = new FormData(form); await store.call("password", { old: d.get("old"), next: d.get("next") }); $("live").textContent = "Password changed."; },
   async dateForm(form) { const d = new FormData(form); await store.call("date", { title: d.get("title"), day: d.get("day"), yearly: d.has("yearly") }); },
   async lookForm(form) { await store.call("me", { avatar: lookOf(form) }); },
 };
@@ -451,9 +458,12 @@ function showError(message, retry) {
 }
 
 /* ---------- sign in ---------- */
+// Fade the opening screen away once there is something finished to see.
+function opened() { const l = $("loader"); if (!l || l.className) return; l.className = "gone"; setTimeout(() => l.remove(), 400); }
 function gate(html, onSubmit) {
+  opened();
   $("app").hidden = true; $("gate").hidden = false;
-  $("gate").innerHTML = `<div class="gate-card"><div class="faces">${portrait({ skin: 2, hair: 3, color: 0, extra: 4 }, 0, 1)}${portrait({ skin: 2, hair: 1, color: 0, extra: 0 }, 1, 1)}</div>${html}</div>`;
+  $("gate").innerHTML = `<div class="gate-card"><div class="pair"><i class="dawn"></i><i class="ground"></i><img src="/hello-jai.png" alt=""><img src="/hello-swee.png" alt=""></div>${html}</div>`;
   const form = $("gate").querySelector("form"), err = form.querySelector(".error");
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -513,7 +523,9 @@ async function boot() {
   render(); checkTimer(); store.flush(); checkPush();
   store.call("me", { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {});
   if (!watching) { watching = true; store.watch(refresh); setInterval(checkTimer, 1000); }
+  setTimeout(opened, 4000); // slow phone: don't hold the day back for the character
   if (!C3) await loadCharacter();
+  requestAnimationFrame(() => requestAnimationFrame(opened));
 }
 store.onError = showError;
 store.onSignedOut = () => location.reload();

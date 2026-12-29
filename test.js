@@ -106,6 +106,11 @@ server.listen(0, "127.0.0.1", async () => {
   ok("own public address allowed", (await call("a", "note", { body: "x" }, { Origin: "https://karam.example" })).s === 200);
   ok("broken origin blocked", (await call("a", "note", { body: "x" }, { Origin: "null" })).s === 403);
   for (const p of ["/server.js", "/../server.js", "/data/side-by-side.db", "/.env", "/jaetha.apk"]) ok(`not served: ${p}`, (await fetch(base + p)).status === 404);
+  ok("wrong current password refused", (await call("b", "password", { old: "nope", next: "brand-new-1" })).s === 403);
+  ok("short new password refused", (await call("b", "password", { old: "password-1", next: "short" })).s === 400);
+  await call("b2", "login", { username: "bo", password: "password-1" });
+  ok("password changed", (await call("b", "password", { old: "password-1", next: "brand-new-1" })).s === 200 && (await call("b", "state")).s === 200);
+  ok("other devices signed out, new password works", (await call("b2", "state")).s === 401 && (await call("b2", "login", { username: "bo", password: "password-1" })).s === 401 && (await call("b2", "login", { username: "bo", password: "brand-new-1" })).s === 200);
   await call("a", "logout", {});
   ok("signed out", (await call("a", "state")).s === 401);
   for (let i = 0; i < 12; i++) r = await call("x", "login", { username: "ann", password: "guess" });
