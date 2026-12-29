@@ -7,12 +7,13 @@ const dialog = $("dialog");
 
 /* ---------- tabs ---------- */
 const TABS = [["today", "Today", "sun"], ["todo", "To do", "list"], ["msgs", "Messages", "chat"], ["us", "Together", "heart"], ["more", "Settings", "gear"]];
-// The Android app opens the site with its own name as the referrer, and passes its key after the #. A link from anywhere else can't link a phone.
-const fromApp = document.referrer.startsWith("android-app://app.jaetha");
+// The Android app opens the site with its own name as the referrer, and passes its key after the #.
+// Another app could fake that name, but not the full-screen window: the browser gives it only to the app this site vouches for.
+const fromApp = /^android-app:\/\/app\.jaetha\/?$/.test(document.referrer);
 function readHash() {
   const [t, extra] = location.hash.slice(1).split("&"), phone = /^phone=([a-f0-9]{64})$/.exec(extra)?.[1], to = TABS.some(([x]) => x === t) ? t : "today";
   if (extra !== undefined) history.replaceState(null, "", `#${to}`);
-  if (phone && fromApp) localStorage.setItem("phone", phone);
+  if (phone && fromApp && matchMedia("(display-mode: standalone)").matches) localStorage.setItem("phone", phone);
   return to;
 }
 let tab = readHash();

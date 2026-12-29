@@ -58,11 +58,11 @@ public class Launch extends LauncherActivity {
     launchTwa();
   }
 
-  // Hands the page this phone's key. Anything else after the # is dropped, so a link can't bring a key of its own.
+  // Hands the page this phone's key. Always our own site, whatever address the app was opened with: only the section is taken from it.
   @Override
   protected Uri getLaunchingUrl() {
     Uri asked = getIntent().getData();
     String tab = asked == null || asked.getFragment() == null ? "today" : asked.getFragment();
-    return super.getLaunchingUrl().buildUpon().encodedFragment((tab.matches("[a-z]{2,10}") ? tab : "today") + "&phone=" + Site.key(this)).build();
+    return Uri.parse(getString(R.string.site) + "/").buildUpon().encodedFragment((tab.matches("[a-z]{2,10}") ? tab : "today") + "&phone=" + Site.key(this)).build();
   }
 }
