@@ -50,6 +50,7 @@ db.exec(`
   create table if not exists sent (slot integer, day text, kind text, primary key (slot, day, kind));
 `);
 if (!db.prepare("pragma table_info(notes)").all().some((c) => c.name === "seen")) db.exec("alter table notes add column seen integer not null default 0");
+if (!db.prepare("pragma table_info(notes)").all().some((c) => c.name === "loved")) db.exec("alter table notes add column loved integer not null default 0");
 const get = (sql, ...a) => db.prepare(sql).get(...a);
 const all = (sql, ...a) => db.prepare(sql).all(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -121,6 +122,7 @@ const progressOf = (slot, day) => JSON.parse(get("select progress from logs wher
 /* ---------- live updates and notifications ---------- */
 const streams = new Set();
 const changed = () => { for (const s of streams) s.res.write("data: changed\n\n"); };
+const here = (slot) => [...streams].some((s) => s.slot === slot); // has the app open right now
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|notify\.windows\.com|push\.services\.mozilla\.com)$/;
 
 // Each kind looks and buzzes differently on the phone (see sw.js) and opens its own section.
@@ -236,10 +238,10 @@ const mine = {
     members: [0, 1].map((s) => { const u = user(s); return u ? { name: u.name, habits: u.habits, avatar: u.avatar } : null; }),
     settings: user(me).settings, timer: user(me).timer || null, devices: get("select count(*) n from pushes where slot = ?", me).n, mateReachable: !!get("select 1 from pushes where slot = ?", 1 - me),
     logs: [0, 1].map((s) => Object.fromEntries(all("select * from logs where slot = ?", s).map((r) => [r.day, { p: JSON.parse(r.progress), done: r.done, total: r.total }]))),
-    notes: all("select * from notes order by id desc limit 100").map((n) => ({ id: n.id, from: n.slot, body: n.body, at: n.at, seen: !!n.seen })),
+    notes: all("select * from notes order by id desc limit 100").map((n) => ({ id: n.id, from: n.slot, body: n.body, at: n.at, seen: !!n.seen, loved: !!n.loved })),
     todos: all("select * from todos order by due is null, due, id").map((t) => ({ id: t.id, title: t.title, who: t.who, due: t.due, done: [!!t.done0, !!t.done1], author: t.author })),
     opened: all("select step from opened").map((o) => o.step),
-    buzzKinds: BUZZ, buzzes: all("select * from buzzes order by id desc limit 20").map((b) => ({ id: b.id, from: b.slot, body: b.body, at: b.at, got: !!b.got, seen: !!b.seen })),
+    mateHere: here(1 - me), buzzKinds: BUZZ, buzzes: all("select * from buzzes order by id desc limit 20").map((b) => ({ id: b.id, from: b.slot, body: b.body, at: b.at, got: !!b.got, seen: !!b.seen })),
     moods: [0, 1].map((s) => Object.fromEntries(all("select day, mood from moods where slot = ? order by day desc limit 60", s).map((r) => [r.day, r.mood]))),
     dates: all("select * from dates order by day").map((d) => ({ id: d.id, title: d.title, day: d.day, yearly: !!d.yearly })),
     apk: fs.existsSync(path.join(DATA, "android", "jaetha.apk")),
@@ -289,6 +291,13 @@ const mine = {
     push(1 - me, user(me).name, body, "note");
   },
   // Marks messages sent to me as read, up to the newest one on my screen.
+  // A heart on a message the partner wrote. Tapping again takes it back.
+  "POST /api/note/love": (b, me) => {
+    const n = get("select body, loved from notes where id = ? and slot = ?", int(b.id, 1, 1e9), 1 - me);
+    if (!n) throw new Oops(404, "That message isn't there any more.");
+    run("update notes set loved = ? where id = ?", n.loved ? 0 : 1, b.id);
+    if (!n.loved && !here(1 - me) && once(1 - me, local(user(1 - me).tz).day, `love${b.id}`)) push(1 - me, `${user(me).name} loved your message`, n.body, "partner");
+  },
   "POST /api/note/seen": (b, me) => { run("update notes set seen = 1 where slot = ? and id <= ? and seen = 0", 1 - me, int(b.id, 1, 1e9)); },
   // Makes the partner's phone ring. "got" is set by their phone, "seen" by them.
   "POST /api/buzz": async (b, me) => {
@@ -353,7 +362,7 @@ const mine = {
 };
 
 /* ---------- web server ---------- */
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json", ".apk": "application/vnd.android.package-archive" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json", ".mp3": "audio/mpeg", ".webp": "image/webp", ".apk": "application/vnd.android.package-archive" };
 const PUBLIC = path.join(__dirname, "public");
 const files = new Map(fs.readdirSync(PUBLIC).filter((f) => TYPES[path.extname(f)]).map((f) => [`/${f}`, path.join(PUBLIC, f)]));
 files.set("/", path.join(PUBLIC, "index.html"));
@@ -365,7 +374,7 @@ const cache = new Map(); // compressed copies, refreshed when a file changes
 function page(file) {
   const stamp = fs.statSync(file).mtimeMs, hit = cache.get(file);
   if (hit?.stamp === stamp) return hit;
-  const raw = fs.readFileSync(file), made = { stamp, raw, tag: `"${sha(raw).slice(0, 20)}"`, gz: /\.(png|apk)$/.test(file) ? null : zlib.gzipSync(raw) };
+  const raw = fs.readFileSync(file), made = { stamp, raw, tag: `"${sha(raw).slice(0, 20)}"`, gz: /\.(png|apk|mp3|webp)$/.test(file) ? null : zlib.gzipSync(raw) };
   cache.set(file, made);
   return made;
 }
@@ -414,9 +423,14 @@ const server = http.createServer(async (req, res) => {
     if (route === "GET /api/events") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
       res.write(": hello\n\n");
-      const s = { res }; streams.add(s);
-      req.on("close", () => streams.delete(s));
+      const s = { res, slot: me }, fresh = !here(me); streams.add(s);
+      if (fresh) changed();
+      req.on("close", () => { streams.delete(s); setTimeout(() => { if (!here(me)) changed(); }, 3000).unref(); }); // a short drop isn't leaving
       return;
+    }
+    if (route === "POST /api/typing") { // passed straight on, never stored
+      for (const s of streams) if (s.slot !== me) s.res.write("data: typing\n\n");
+      return json(200);
     }
     if (!Object.hasOwn(mine, route)) throw new Oops(404, "Not found.");
     const out = await mine[route](req.method === "POST" ? await readBody(req) : {}, me, token);

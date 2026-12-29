@@ -20,6 +20,7 @@ function renderTabs() {
 function showTab(t, keep = false) {
   tab = t; if (!keep) history.pushState(null, "", `#${t}`);
   untuck(); hideToast(); shown = 0; render(); scrollTo(0, 0);
+  if (!calm.matches) document.querySelector(`.tab[data-for="${t}"]`).animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.2, .8, .3, 1)" });
 }
 addEventListener("popstate", () => { if (S) showTab(TABS.some(([t]) => t === location.hash.slice(1)) ? location.hash.slice(1) : "today", true); });
 
@@ -28,8 +29,8 @@ function renderPeople() {
   $("people").innerHTML = [0, 1].map((s) => {
     const p = Math.round(share(s, today) * 100), here = !!S.members[s];
     return `<button class="person slot-${s}" data-key="who${s}" ${here ? `data-who="${s}" aria-pressed="${view === s}"` : 'data-tab="more"'}>
-      <span class="face"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="${p} 100" ${p ? "" : 'opacity="0"'}/></svg>${figure(s, mood(s, today), "head")}</span>
-      <span class="who"><b>${s === S.me ? "You" : esc(here ? nameOf(s) : "Partner")}</b><small>${here ? `${p}% today` : "Tap to invite"}</small></span></button>`;
+      <span class="face"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="${p} 100" ${p ? "" : 'opacity="0"'}/></svg>${figure(s, mood(s, today), "head")}${s !== S.me && S.mateHere ? '<i class="live"></i>' : ""}</span>
+      <span class="who"><b>${s === S.me ? "You" : esc(here ? nameOf(s) : "Partner")}</b><small>${here ? s !== S.me && S.mateHere ? `Here now, ${p}%` : `${p}% today` : "Tap to invite"}</small></span></button>`;
   }).join("");
 }
 /* ---------- buzz ---------- */
@@ -50,7 +51,7 @@ async function buzz(kind) {
 }
 const ring = $("ring");
 let ringId = 0, ringLoop = 0;
-function hush() { clearInterval(ringLoop); ringLoop = 0; navigator.vibrate?.(0); }
+function hush() { clearInterval(ringLoop); ringLoop = 0; navigator.vibrate?.(0); quiet(); }
 // A buzz that arrives while the app is open, or was missed while it was closed.
 function checkBuzz() {
   const b = S.buzzes.find((x) => x.from !== S.me && !x.seen);
@@ -62,7 +63,8 @@ function checkBuzz() {
   ring.innerHTML = `<div class="faces">${figure(b.from, 2, "full", "wave")}</div><h2 id="ringTitle">${you} ${age < 120000 ? "is buzzing you" : `buzzed you at ${clockOf(b.at)}`}</h2><p>${esc(b.body)}</p><div class="row"><button class="btn" data-ring="back" autofocus>Buzz back</button><button class="btn quiet" data-ring="ok">Got it</button></div>`;
   if (!ring.open) ring.showModal();
   hush(); if (age > 120000) return;
-  let n = 0; const go = () => { if (n++ > 3) return hush(); chime(); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([600, 150, 600]); }; ringLoop = setInterval(go, 1500); go();
+  if (pushOn) return; // this phone's notification is already ringing
+  let n = 0; const go = () => { if (n++ > 1) return hush(); play("buzz"); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([600, 150, 600, 150, 600, 150, 900]); }; ringLoop = setInterval(go, 4600); go();
 }
 ring.addEventListener("close", () => { hush(); store.call("buzz/seen", { id: ringId }).catch(() => {}); clearTray(`buzz${ringId}`); });
 
@@ -172,10 +174,11 @@ function renderNotes() {
   let was = "";
   const rows = list.map((n) => {
     const d = new Date(n.at), k = key(d), split = k === was ? "" : `<li class="when">${k === today ? "Today" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</li>`; was = k;
-    return `${split}<li class="msg ${n.from === S.me ? "own" : ""} slot-${n.from}"><p>${esc(n.body)}</p><small><span class="sr">${n.from === S.me ? "You" : esc(you)}, </span>${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${n === lastMine ? `, ${n.seen ? "seen" : "sent"}` : ""}</small></li>`;
+    return `${split}<li class="msg ${n.from === S.me ? "own" : ""} slot-${n.from}"><p>${esc(n.body)}</p>${n.from === S.me ? n.loved ? `<span class="love on">${icon("heart")}<span class="sr">${esc(you)} loved this</span></span>` : "" : `<button class="love ${n.loved ? "on" : ""}" data-key="lv${n.id}" data-love="${n.id}" aria-pressed="${n.loved}" aria-label="Love this message">${icon("heart")}</button>`}<small><span class="sr">${n.from === S.me ? "You" : esc(you)}, </span>${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${n === lastMine ? `, ${n.seen ? "seen" : "sent"}` : ""}</small></li>`;
   }).join("");
-  $("notes").innerHTML = `<div class="head"><h2>${here ? esc(you) : "Messages"}</h2></div>${pushOn ? "" : askPush(`Get ${esc(you)}'s messages when the app is closed.`)}
+  $("notes").innerHTML = `<div class="head"><div><h2>${here ? esc(you) : "Messages"}</h2>${here ? `<p class="muted presence ${S.mateHere ? "on" : ""}">${S.mateHere ? "Here now" : "Not in the app"}</p>` : ""}</div></div>${pushOn ? "" : askPush(`Get ${esc(you)}'s messages when the app is closed.`)}
     ${rows ? `<ul class="chat">${rows}</ul>` : `<p class="muted">No messages yet. Say something nice to ${esc(you)}.</p>`}
+    <p id="typing" class="typing slot-${mate()}" ${Date.now() < typingUntil ? "" : "hidden"}><span class="sr">${esc(you)} is typing</span><i></i><i></i><i></i></p>
     <div class="compose">${here && !S.mateReachable ? `<p class="muted">${esc(you)} hasn't turned on notifications yet, so they'll see this when they open the app.</p>` : ""}
     <div class="row quick">${QUICK.map((q, i) => `<button class="btn chip" data-key="mq${i}" data-quick="${i}">${esc(q)}</button>`).join("")}</div>
     <form class="line" id="noteForm"><label class="sr" for="noteText">Message to ${esc(you)}</label><input type="text" id="noteText" data-key="noteText" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Message ${esc(you)}"><button class="btn" data-key="send">Send</button></form></div>`;
@@ -186,14 +189,22 @@ function renderNotes() {
 // After each update: mark what's on screen as read, or announce what isn't.
 function checkMessages() {
   const mine = unread(), top = S.notes[0]?.id || 0, fresh = newest === null ? [] : mine.filter((n) => n.id > newest);
-  newest = Math.max(newest || 0, top);
+  newest = Math.max(newest || 0, top); if (fresh.length) { typingUntil = 0; $("typing").hidden = true; }
   if (mine.length && reading()) { const id = mine[0].id; mine.forEach((n) => { n.seen = true; }); renderTabs(); store.call("note/seen", { id }).catch(() => {}); clearTray(); }
   navigator.setAppBadge?.(unread().length).catch?.(() => {});
   if (!fresh.length || document.hidden) return;
-  chime(); navigator.userActivation?.hasBeenActive && navigator.vibrate?.([60, 60, 60]);
+  play("message"); navigator.userActivation?.hasBeenActive && navigator.vibrate?.([60, 60, 60]);
   if (tab === "msgs") { $("live").textContent = `${nameOf(mate())}: ${fresh[0].body}`; return; }
   toast(fresh);
 }
+// "Typing" goes out at most every 2 seconds and fades 4 seconds after the last one.
+let typingUntil = 0, typingSent = 0;
+function mateTyping() {
+  typingUntil = Date.now() + 4000; const el = $("typing"); if (!el) return;
+  const atEnd = innerHeight + scrollY > document.body.scrollHeight - 80; el.hidden = false; if (atEnd && tab === "msgs") scrollTo(0, document.body.scrollHeight);
+  setTimeout(() => { if (Date.now() >= typingUntil && $("typing")) $("typing").hidden = true; }, 4100);
+}
+document.addEventListener("input", (e) => { if (e.target.id === "noteText" && e.target.value && S.mateHere && Date.now() - typingSent > 2000) { typingSent = Date.now(); store.call("typing", {}).catch(() => {}); } });
 let toastTimer = 0;
 function toast(list) {
   const t = $("toast"), who = nameOf(mate());
@@ -204,12 +215,18 @@ function toast(list) {
   clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 7000);
 }
 function hideToast() { const t = $("toast"); if (t.showPopover && t.matches(":popover-open")) t.hidePopover(); }
-let sound = null;
-function chime() { // two soft notes, only once the page has been touched
+// The same sounds the Android app uses for its notifications.
+const sounds = {};
+let audio = null, playing = null, wanted = "";
+function quiet() { wanted = ""; try { playing?.stop(); } catch { /* already over */ } playing = null; }
+async function play(name) { // browsers stay silent until the page has been touched
   if (!navigator.userActivation?.hasBeenActive) return;
+  quiet(); wanted = name;
   try {
-    sound ||= new AudioContext();
-    [[784, 0], [1175, .13]].forEach(([f, at]) => { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + at; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.12, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .45); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .5); });
+    audio ||= new AudioContext(); audio.resume();
+    sounds[name] ||= await audio.decodeAudioData(await (await fetch(`/sound-${name}.mp3`)).arrayBuffer());
+    if (wanted !== name) return;
+    playing = audio.createBufferSource(); playing.buffer = sounds[name]; playing.connect(audio.destination); playing.start();
   } catch { /* silent is fine */ }
 }
 async function clearTray(tag = "note") { try { const r = await navigator.serviceWorker?.getRegistration(); for (const n of await r?.getNotifications({ tag }) || []) n.close(); } catch { /* nothing to clear */ } }
@@ -262,7 +279,8 @@ function renderReminders() {
     <form id="settingsForm"><div class="two"><label>Morning <input type="time" name="morning" data-key="sm" value="${s.morning}"></label><label>Evening <input type="time" name="evening" data-key="se" value="${s.evening}"></label></div>
     <label class="pick"><input type="checkbox" name="water" data-key="sw" ${s.water ? "checked" : ""}><span>Nudge me when I'm behind on water</span></label>
     <label class="pick"><input type="checkbox" name="buzz" data-key="sb" ${s.buzz !== false ? "checked" : ""}><span>Let ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} buzz me</span></label>
-    <label class="pick"><input type="checkbox" name="partner" data-key="sp" ${s.partner ? "checked" : ""}><span>Tell me when ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} makes progress</span></label></form></div>`;
+    <label class="pick"><input type="checkbox" name="partner" data-key="sp" ${s.partner ? "checked" : ""}><span>Tell me when ${esc(S.members[mate()] ? nameOf(mate()) : "my partner")} makes progress</span></label></form>
+    <div class="sounds"><h3>Sounds</h3><div class="row">${[["buzz", "Buzz"], ["message", "Message"], ["reminder", "Reminder"], ["cheer", "Progress"]].map(([k, t]) => `<button class="btn chip" data-key="snd-${k}" data-sound="${k}">${icon("bell")}${t}</button>`).join("")}</div><p class="muted">${isIOS ? "iPhone uses its own sound for notifications. You hear these while the app is open." : "In the Android app each kind of notification has its own sound."}</p></div></div>`;
 }
 function renderFooter() {
   $("invite").innerHTML = S.members[mate()] ? "" : `<div class="panel"><h2>Bring your partner</h2><p>They open this same address, choose Create account and enter this code:</p><p class="code">${esc(S.code)}</p><button class="btn" data-key="copy" data-act="copy">Copy code</button></div>`;
@@ -393,6 +411,8 @@ async function act(d) {
   if (d.buzz !== undefined) return buzz(buzzKind);
   if (d.ring) { ring.close(); return d.ring === "back" ? buzz(6) : undefined; }
   if (d.mood) { const m = Number(d.mood); S.moods[S.me][today] = m; render(); return store.call("mood", { mood: m }); }
+  if (d.sound) return play(d.sound);
+  if (d.love) { const n = S.notes.find((x) => x.id === Number(d.love)); n.loved = !n.loved; render(); if (n.loved) navigator.vibrate?.(20); return store.call("note/love", { id: n.id }); }
   if (d.undate) { await store.call("date/remove", { id: Number(d.undate) }); return refresh(); }
   if (d.who) { view = Number(d.who); cheer = null; return render(); }
   if (d.day) { day = d.day; view = S.me; cheer = null; showTab("today"); return $("today").scrollIntoView({ block: "start" }); }
@@ -459,7 +479,9 @@ function showError(message, retry) {
 
 /* ---------- sign in ---------- */
 // Fade the opening screen away once there is something finished to see.
-function opened() { const l = $("loader"); if (!l || l.className) return; l.className = "gone"; setTimeout(() => l.remove(), 400); }
+if (!calm.matches) { const walk = new Image(); walk.onload = () => { const el = document.querySelector("#loader img"); if (el) el.src = walk.src; }; walk.src = "/walk.webp"; }
+function progress(part) { $("loadbar")?.style.setProperty("--done", part); }
+function opened() { const l = $("loader"); if (!l || l.className) return; progress(1); l.className = "gone"; setTimeout(() => l.remove(), 600); }
 function gate(html, onSubmit) {
   opened();
   $("app").hidden = true; $("gate").hidden = false;
@@ -515,14 +537,16 @@ async function refresh() {
 }
 let watching = false;
 async function boot() {
+  progress(.35);
   S = await store.load();
+  progress(.7);
   if (!S) { const { people } = await store.call("hello"); return people ? askSignIn(people) : askRegister(); }
   view = S.me;
   $("gate").hidden = true; $("gate").innerHTML = ""; $("app").hidden = false;
   if (!trail) { buildScene(); requestAnimationFrame(() => tab === "msgs" || scrollTo(0, 0)); }
   render(); checkTimer(); store.flush(); checkPush();
   store.call("me", { tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).catch(() => {});
-  if (!watching) { watching = true; store.watch(refresh); setInterval(checkTimer, 1000); }
+  if (!watching) { watching = true; store.watch(refresh, mateTyping); setInterval(checkTimer, 1000); }
   setTimeout(opened, 4000); // slow phone: don't hold the day back for the character
   if (!C3) await loadCharacter();
   requestAnimationFrame(() => requestAnimationFrame(opened));

@@ -57,19 +57,21 @@ class Store {
     } catch { this.onError("You're offline. Your ticks are safe on this device and will sync when you're back.", () => this.flush()); }
     finally { this.busy = false; }
   }
-  watch(onChange) {
+  // Listens only while the app is on screen, which is also how the partner sees you're here.
+  watch(onChange, onTyping) {
     let timer, first = true, es;
     const poke = () => { clearTimeout(timer); timer = setTimeout(onChange, 200); };
     const connect = () => {
       es = new EventSource("/api/events");
-      es.onmessage = poke;
+      es.onmessage = (e) => e.data === "typing" ? onTyping() : poke();
       es.onopen = () => { if (!first) { this.flush(); poke(); } first = false; };
     };
-    connect();
+    if (!document.hidden) connect();
+    document.addEventListener("visibilitychange", () => { if (document.hidden) es?.close(); else if (!es || es.readyState === EventSource.CLOSED) { first = false; connect(); } });
     // The browser's own "back online" signal isn't reliable, so keep trying.
     setInterval(() => {
       if (Object.keys(this.pending).length) this.flush();
-      if (es.readyState === EventSource.CLOSED) { first = false; connect(); }
+      if (!document.hidden && (!es || es.readyState === EventSource.CLOSED)) { first = false; connect(); }
     }, 5000);
   }
 }

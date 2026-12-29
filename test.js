@@ -76,6 +76,10 @@ server.listen(0, "127.0.0.1", async () => {
   ok("message starts unread", note.body === "hi" && note.seen === false, note);
   await call("b", "note/seen", { id: note.id });
   ok("sender can't mark own message read", (await call("a", "state")).b.notes[0].seen === false);
+  ok("can't love your own message", (await call("b", "note/love", { id: note.id })).s === 404);
+  pushed.length = 0; await call("a", "note/love", { id: note.id });
+  ok("a heart is shown and told once", (await call("b", "state")).b.notes[0].loved === true && pushed.filter((p) => p.to === "b" && /loved/.test(p.title)).length === 1, pushed);
+  await call("a", "note/love", { id: note.id }); ok("a heart can be taken back", (await call("b", "state")).b.notes[0].loved === false);
   await call("a", "note/seen", { id: note.id });
   ok("sender sees it was read", (await call("b", "state")).b.notes[0].seen === true);
   ok("knows partner can be reached", (await call("b", "state")).b.mateReachable === true);
