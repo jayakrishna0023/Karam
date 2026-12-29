@@ -14,20 +14,20 @@ public class Notifications extends DelegationService {
   public boolean onNotifyNotificationWithChannel(String tag, int id, Notification n, String channelName) {
     NotificationManager manager = getSystemService(NotificationManager.class);
     if (!manager.areNotificationsEnabled()) return false;
-    for (String old : new String[] {"buzz", "messages", "general_channel_id"}) manager.deleteNotificationChannel(old); // from versions 1.0 and 1.1
+    for (String old : new String[] {"buzz", "messages", "general_channel_id", "buzz-1", "message-1", "cheer-1", "reminder-1"}) manager.deleteNotificationChannel(old); // from versions 1.0 to 1.3
     NotificationChannel channel;
     String category;
     if (tag != null && tag.matches(".*buzz\\d+$")) {
-      channel = channel("buzz", "Buzzes", true, 0, 600, 150, 600, 150, 600, 150, 900);
+      channel = channel("buzz", "Buzzes", 0, 500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 900);
       category = Notification.CATEGORY_CALL;
     } else if (tag != null && tag.endsWith("note")) {
-      channel = channel("message", "Messages", true, 0, 120, 80, 250);
+      channel = channel("message", "Messages", 0, 80, 50, 80, 50, 120, 80, 260);
       category = Notification.CATEGORY_MESSAGE;
     } else if (tag != null && tag.endsWith("partner")) {
-      channel = channel("cheer", "Your partner's progress", false, 0, 60, 60, 60, 60, 160);
+      channel = channel("cheer", "Your partner's progress", 0, 50, 60, 50, 60, 50, 60, 50, 60, 50, 60, 300);
       category = Notification.CATEGORY_SOCIAL;
     } else {
-      channel = channel("reminder", "Reminders", false, 0, 350);
+      channel = channel("reminder", "Reminders", 0, 300, 300, 300);
       category = Notification.CATEGORY_REMINDER;
     }
     manager.createNotificationChannel(channel); // does nothing if it already exists, so choices made in Android's settings are kept
@@ -36,9 +36,10 @@ public class Notifications extends DelegationService {
   }
 
   // Android never changes the sound of a channel that exists: to change a sound, change the id's number too.
-  private NotificationChannel channel(String sound, String name, boolean loud, long... vibration) {
-    NotificationChannel c = new NotificationChannel(sound + "-1", name, loud ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
+  private NotificationChannel channel(String sound, String name, long... vibration) {
+    NotificationChannel c = new NotificationChannel(sound + "-2", name, NotificationManager.IMPORTANCE_HIGH);
     c.setVibrationPattern(vibration);
+    c.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
     c.setSound(Uri.parse("android.resource://" + getPackageName() + "/raw/" + sound), new AudioAttributes.Builder()
         .setUsage(sound.equals("buzz") ? AudioAttributes.USAGE_NOTIFICATION_RINGTONE : AudioAttributes.USAGE_NOTIFICATION)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());

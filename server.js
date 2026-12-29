@@ -128,12 +128,13 @@ const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|notify\.windows
 // Each kind looks and buzzes differently on the phone (see sw.js) and opens its own section.
 const KINDS = { note: ["message", "/#msgs"], partner: ["cheer", "/#today"], todo: ["todo", "/#todo"], buzz: ["buzz", "/#today"], date: ["todo", "/#us"] };
 const BUZZ = ["Thinking of you", "Call me", "Come online", "Drink water", "I'm home", "Good night", "Right back at you"]; // the last one is the reply
+// Always urgent: a sleeping phone holds anything less until it is next picked up.
 async function push(slot, title, body, tag, id) {
-  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"], urgent = kind === "message" || kind === "buzz";
+  const [kind, url] = KINDS[tag.replace(/\d+$/, "")] || ["reminder", "/#today"];
   const rows = all("select endpoint, sub from pushes where slot = ?", slot);
   let ok = 0;
   await Promise.all(rows.map(async (r) => {
-    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url, id }), { TTL: kind === "message" ? 3 * 86400 : 3600, urgency: urgent ? "high" : "normal", timeout: 10000 }); ok++; }
+    try { await webpush.sendNotification(JSON.parse(r.sub), JSON.stringify({ title, body, tag, kind, url, id }), { TTL: kind === "message" ? 3 * 86400 : kind === "buzz" ? 3600 : 6 * 3600, urgency: "high", timeout: 10000 }); ok++; }
     catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) run("delete from pushes where endpoint = ?", r.endpoint);
       else console.error("push failed:", e.statusCode || e.message);

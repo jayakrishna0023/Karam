@@ -64,7 +64,7 @@ function checkBuzz() {
   if (!ring.open) ring.showModal();
   hush(); if (age > 120000) return;
   if (pushOn) return; // this phone's notification is already ringing
-  let n = 0; const go = () => { if (n++ > 1) return hush(); play("buzz"); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([600, 150, 600, 150, 600, 150, 900]); }; ringLoop = setInterval(go, 4600); go();
+  let n = 0; const go = () => { if (n++ > 1) return hush(); play("buzz"); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.([500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 900]); }; ringLoop = setInterval(go, 8600); go();
 }
 ring.addEventListener("close", () => { hush(); store.call("buzz/seen", { id: ringId }).catch(() => {}); clearTray(`buzz${ringId}`); });
 
@@ -193,6 +193,7 @@ function checkMessages() {
   if (mine.length && reading()) { const id = mine[0].id; mine.forEach((n) => { n.seen = true; }); renderTabs(); store.call("note/seen", { id }).catch(() => {}); clearTray(); }
   navigator.setAppBadge?.(unread().length).catch?.(() => {});
   if (!fresh.length || document.hidden) return;
+  if (pushOn && !reading()) return toast(fresh); // this phone's notification rings
   play("message"); navigator.userActivation?.hasBeenActive && navigator.vibrate?.([60, 60, 60]);
   if (tab === "msgs") { $("live").textContent = `${nameOf(mate())}: ${fresh[0].body}`; return; }
   toast(fresh);
@@ -231,11 +232,16 @@ async function play(name) { // browsers stay silent until the page has been touc
 }
 async function clearTray(tag = "note") { try { const r = await navigator.serviceWorker?.getRegistration(); for (const n of await r?.getNotifications({ tag }) || []) n.close(); } catch { /* nothing to clear */ } }
 const askPush = (why) => !window.isSecureContext ? "" : isIOS && !installed ? `<div class="ask"><p>${why} On iPhone, tap Share, then Add to Home Screen, and open the app from there.</p></div>`
-  : !canPush ? "" : Notification.permission === "denied" ? `<div class="ask"><p>Notifications are blocked. Allow them for this app in your phone or browser settings.</p></div>`
+  : !canPush ? "" : Notification.permission === "denied" ? `<div class="ask"><p>${BLOCKED}</p>${inApp ? PHONE_SETTINGS : ""}</div>`
   : `<div class="ask"><p>${why}</p><button class="btn" data-key="ask-${tab}" data-act="pushon">Turn on notifications</button></div>`;
 function renderNudge() { $("nudge").innerHTML = pushOn || !pushChecked ? "" : askPush(`Hear from ${S.members[mate()] ? esc(nameOf(mate())) : "your partner"} and get your reminders.`); }
 
 /* ---------- notifications and install ---------- */
+// The Android app opens the site with its own name as the referrer.
+const inApp = document.referrer.startsWith("android-app://app.jaetha") || sessionStorage.getItem("inApp") === "1";
+if (inApp) sessionStorage.setItem("inApp", "1");
+const BLOCKED = inApp ? "Notifications are blocked. Open phone settings, allow them for Jaetha, then restart your phone." : "Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.";
+const PHONE_SETTINGS = '<a class="btn" href="intent://notifications#Intent;scheme=jaetha;package=app.jaetha;end">Open phone settings</a>';
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isIOS = /iphone|ipad/i.test(navigator.userAgent);
 const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -245,18 +251,25 @@ addEventListener("appinstalled", () => { installEvent = null; if (S) renderRemin
 async function checkPush() {
   if (!canPush || !window.isSecureContext) return;
   try {
-    const reg = await navigator.serviceWorker.getRegistration(), sub = await reg?.pushManager.getSubscription();
+    const reg = await navigator.serviceWorker.getRegistration(),
+      off = localStorage.getItem("pushOff"); // turned off on this device on purpose
+    let sub = await reg?.pushManager.getSubscription();
+    // Allowed but not connected: a browser drops the connection when permission is ever interrupted, so make it again.
+    if (!sub && !off && reg && Notification.permission === "granted") sub = await subscribe();
     pushOn = !!sub && Notification.permission === "granted";
     if (pushOn) await store.call("push", { sub }); // make sure this device belongs to whoever is signed in
   } catch { /* try again next time */ }
   pushChecked = true;
   if (S) render();
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S && pushChecked && !pushOn) checkPush(); }); // back from the phone's settings
+async function subscribe() {
+  const reg = await navigator.serviceWorker.ready, raw = atob(S.pushKey.replace(/-/g, "+").replace(/_/g, "/"));
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+}
 async function turnOnPush() {
-  if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked for this app. Allow them in your phone or browser settings, then try again.");
-  const reg = await navigator.serviceWorker.ready;
-  const raw = atob(S.pushKey.replace(/-/g, "+").replace(/_/g, "/"));
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+  if (await Notification.requestPermission() !== "granted") throw new Error(BLOCKED);
+  const sub = await subscribe(); localStorage.removeItem("pushOff");
   await store.call("push", { sub });
   pushOn = true; render();
 }
@@ -268,10 +281,11 @@ async function turnOffPush() {
 function renderReminders() {
   if ($("reminders").contains(document.activeElement) && document.activeElement.type === "time") return; // don't disturb typing
   const s = S.settings;
-  const state = pushOn ? '<p>Notifications are on for this device.</p><div class="row"><button class="btn" data-key="ptest" data-act="pushtest">Send me a test</button><button class="btn quiet" data-key="poff" data-act="pushoff">Turn off here</button></div>'
+  const state = pushOn ? '<p>Notifications are on for this device.</p><div class="row"><button class="btn" data-key="ptest" data-act="pushtest">Send me a test</button><button class="btn quiet" data-key="poff" data-act="pushoff">Turn off here</button></div>' + (inApp ? `<div class="help"><p class="muted">Test not ringing? In phone settings, allow sound, pop-ups and lock screen for each kind. Also turn up the ringer, and set battery use to unrestricted for Jaetha and Chrome.</p>${PHONE_SETTINGS}</div>` : "")
     : !window.isSecureContext ? '<p>Notifications need the secure (https) address. They will work once the app is on your server.</p>'
     : isIOS && !installed ? '<p>On iPhone, tap Share, then Add to Home Screen. Open the app from there to turn on notifications.</p>'
     : !canPush ? "<p>This browser can't show notifications. Try Chrome.</p>"
+    : Notification.permission === "denied" ? `<p>${BLOCKED}</p>${inApp ? PHONE_SETTINGS : ""}`
     : '<p>Turn these on so reminders and cheers reach you when the app is closed.</p><button class="btn" data-key="pon" data-act="pushon">Turn on notifications</button>';
   $("reminders").innerHTML = `<h2>Reminders</h2><div class="panel">${state}
     ${installEvent ? '<div class="install"><p>Put Jaetha on your home screen like any other app.</p><button class="btn" data-key="inst" data-act="install">Install app</button></div>' : ""}
@@ -394,7 +408,7 @@ const ACTS = {
   habits: editHabits, todo: addTodo, date: addDate, password: changePassword, look: editLook, csv: exportCsv,
   async stop() { await store.call("timer", { clear: true }); S.timer = null; render(); },
   pushon: turnOnPush,
-  async pushoff() { await turnOffPush(); render(); },
+  async pushoff() { await turnOffPush(); localStorage.setItem("pushOff", "1"); render(); },
   async pushtest() { const r = await store.call("push/test", {}); if (!r.sent) throw new Error("The test didn't go through. Turn notifications off and on again."); },
   async install() { const e = installEvent; installEvent = null; await e?.prompt(); renderReminders(); },
   async copy() { await navigator.clipboard.writeText(S.code); $("live").textContent = "Code copied."; document.querySelector('[data-act="copy"]').textContent = "Copied"; },
@@ -558,6 +572,6 @@ setInterval(() => { if (key(new Date()) !== today) refresh(); }, 30000);
 addEventListener("online", () => { if (S) { store.flush(); refresh(); } });
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
-  navigator.serviceWorker.addEventListener("message", (e) => { const t = e.data?.open; if (S && TABS.some(([x]) => x === t)) { showTab(t); refresh(); } }); // a notification was tapped
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.reading) return e.ports[0].postMessage(!!S && !document.hidden && reading()); const t = e.data?.open; if (S && TABS.some(([x]) => x === t)) { showTab(t); refresh(); } }); // a notification was tapped
 }
 boot().catch((e) => gate(`<h1>Can't connect</h1><p>${esc(e.message)}</p><form><p class="error" role="alert"></p><button class="btn">Try again</button></form>`, boot));

@@ -1,5 +1,5 @@
 // Keeps the app opening with no signal, and shows notifications.
-const CACHE = "sbs-12";
+const CACHE = "sbs-13";
 const SHELL = ["/", "/style.css", "/content.js", "/faces.js", "/core.js", "/store.js", "/app.js", "/character.js", "/icon.svg", "/hello-jai.png", "/hello-swee.png", "/walk.webp", "/walk-still.webp", "/sound-buzz.mp3", "/sound-message.mp3", "/sound-reminder.mp3", "/sound-cheer.mp3", "/icon-192.png", "/note-message.png", "/note-reminder.png", "/note-cheer.png", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
@@ -13,19 +13,27 @@ self.addEventListener("fetch", (e) => {
 });
 // Four kinds of notification, each with its own picture and buzz. A message buzzes like a heartbeat.
 const LOOK = {
-  buzz: { icon: "/note-cheer.png", badge: "/badge-message.png", vibrate: [600, 150, 600, 150, 600, 150, 900], requireInteraction: true },
-  message: { icon: "/note-message.png", badge: "/badge-message.png", vibrate: [90, 70, 90, 320, 90, 70, 90] },
-  cheer: { icon: "/note-cheer.png", badge: "/badge.png", vibrate: [50, 40, 50, 40, 160] },
-  todo: { icon: "/note-reminder.png", badge: "/badge.png", vibrate: [220] },
-  reminder: { icon: "/note-reminder.png", badge: "/badge.png", vibrate: [220] },
+  buzz: { icon: "/note-cheer.png", badge: "/badge-message.png", vibrate: [500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 500, 250, 300, 200, 500, 250, 900], requireInteraction: true },
+  message: { icon: "/note-message.png", badge: "/badge-message.png", vibrate: [80, 50, 80, 50, 120, 80, 260] },
+  cheer: { icon: "/note-cheer.png", badge: "/badge.png", vibrate: [50, 60, 50, 60, 50, 60, 50, 60, 50, 60, 300] },
+  todo: { icon: "/note-reminder.png", badge: "/badge.png", vibrate: [300, 300, 300] },
+  reminder: { icon: "/note-reminder.png", badge: "/badge.png", vibrate: [300, 300, 300] },
 };
 const APPLE = /iphone|ipad|macintosh.*safari(?!.*chrome)/i.test(navigator.userAgent); // there, every push must show something
 const post = async (route, body) => { const r = await fetch(`/api/${route}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(); };
 const windows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+// Asks the open app whether the chat is on screen. No answer means no, so a frozen app never swallows a message.
+async function readingChat() {
+  const open = (await windows()).filter((c) => c.visibilityState === "visible");
+  return (await Promise.all(open.map((c) => new Promise((done) => {
+    const line = new MessageChannel(); line.port1.onmessage = (e) => done(e.data === true); setTimeout(done, 700, false);
+    c.postMessage({ reading: true }, [line.port2]);
+  })))).includes(true);
+}
 async function show(d) {
   const kind = LOOK[d.kind] ? d.kind : "reminder", data = { url: d.url || "/", kind }, options = { ...LOOK[kind], body: d.body || "", tag: d.tag, renotify: !!d.tag, data };
   if (kind === "message") {
-    if (!APPLE && (await windows()).some((c) => c.visibilityState === "visible")) return; // the open app shows it itself
+    if (!APPLE && await readingChat()) return; // it's already on screen
     const old = (await self.registration.getNotifications({ tag: d.tag }))[0];
     data.lines = [...(old?.data?.lines || []), d.body].slice(-5); options.body = data.lines.join("\n");
     data.count = (old?.data?.count || 0) + 1;
